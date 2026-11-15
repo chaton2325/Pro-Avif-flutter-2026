@@ -267,6 +267,69 @@ class TransferHistoryPagedResult {
   }
 }
 
+/// Une sortie de sujets (vente, réforme…) dans l'historique paginé — extraite des rapports
+/// journaliers (GET /daily-reports/building-tracking/{farmId}/exits-history).
+class ExitHistoryEntry {
+  final String date;
+  final String farmName;
+  final String? lotNumber;
+  final String roomName;
+  final String reasonId;
+  final String reasonName;
+  final int femaleCount;
+  final int maleCount;
+  final String? status; // statut du rapport : brouillon / en_attente_validation / a_corriger / valide
+  final String? performedBy;
+
+  ExitHistoryEntry({
+    required this.date,
+    required this.farmName,
+    this.lotNumber,
+    required this.roomName,
+    required this.reasonId,
+    required this.reasonName,
+    this.femaleCount = 0,
+    this.maleCount = 0,
+    this.status,
+    this.performedBy,
+  });
+
+  factory ExitHistoryEntry.fromMap(Map<String, dynamic> map) {
+    return ExitHistoryEntry(
+      date: map['date'] as String? ?? '',
+      farmName: map['farmName'] as String? ?? '',
+      lotNumber: map['lotNumber'] as String?,
+      roomName: map['roomName'] as String? ?? '',
+      reasonId: map['reasonId'] as String? ?? '',
+      reasonName: map['reasonName'] as String? ?? '',
+      femaleCount: (map['femaleCount'] as num?)?.toInt() ?? 0,
+      maleCount: (map['maleCount'] as num?)?.toInt() ?? 0,
+      status: map['status'] as String?,
+      performedBy: map['performedBy'] as String?,
+    );
+  }
+}
+
+class ExitHistoryPagedResult {
+  final int totalCount;
+  final int totalFemale;
+  final int totalMale;
+  final List<ExitHistoryEntry> data;
+
+  ExitHistoryPagedResult({this.totalCount = 0, this.totalFemale = 0, this.totalMale = 0, required this.data});
+
+  factory ExitHistoryPagedResult.fromMap(Map<String, dynamic> map) {
+    return ExitHistoryPagedResult(
+      totalCount: (map['totalCount'] as num?)?.toInt() ?? 0,
+      totalFemale: (map['totalFemale'] as num?)?.toInt() ?? 0,
+      totalMale: (map['totalMale'] as num?)?.toInt() ?? 0,
+      data: (map['data'] as List<dynamic>? ?? [])
+          .map((e) => ExitHistoryEntry.fromMap(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
 /// Récapitulatif d'un lot (en cours ou passé) d'un bâtiment, tel qu'au dernier rapport validé
 /// de ce lot — GET /daily-reports/building-tracking/{farmId}/lots.
 class BuildingLotSummary {

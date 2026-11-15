@@ -816,9 +816,19 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
                             ),
                           ),
                         for (final entry in flaggedRooms.entries) _roomCorrectionCard(entry.key, entry.value),
+                        // Sorties renvoyées pour une ou plusieurs salles (voir _roomCorrectionCard) :
+                        // l'effectif de fin de journée recalculé reste visible pour contrôle.
+                        if (flaggedRooms.values.any(
+                          (f) => f.contains('mortality') || f.any((x) => x == 'exits' || x.startsWith('exits:')),
+                        )) ...[
+                          _sectionTitle('Effectif fin de journée (calculé)'),
+                          _buildEndCountsCard(),
+                          const SizedBox(height: 16),
+                        ],
                         if (globalFlags.contains('water')) ...[_waterSection(), const SizedBox(height: 16)],
                         if (globalFlags.contains('treatments')) ...[_treatmentsSection(), const SizedBox(height: 16)],
                         if (globalFlags.contains('staff')) ...[_personnelSection(), const SizedBox(height: 16)],
+                        if (globalFlags.contains('visits')) ...[_visitsSection(), const SizedBox(height: 16)],
                         if (globalFlags.contains('observation')) _observationSection(),
                       ],
                     ),
@@ -917,6 +927,24 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+            ],
+            // « exits:<reasonId> » = une sortie précise (salle + motif) ; « exits » seul = sortie
+            // manquante dans la salle (toutes les lignes de la salle sont alors montrées).
+            if (fields.any((f) => f == 'exits' || f.startsWith('exits:'))) ...[
+              Text(
+                fields.contains('exits')
+                    ? 'Sorties de sujets'
+                    : 'Sorties de sujets — ${_exits.where((e) => e.roomName == roomName && fields.contains('exits:${e.reasonId}')).map((e) => e.reasonName).toSet().join(', ')}',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              ..._exitsContent(
+                onlyRoom: roomName,
+                onlyReasonIds: fields.contains('exits')
+                    ? null
+                    : {for (final f in fields) if (f.startsWith('exits:')) f.substring(6)},
               ),
               const SizedBox(height: 12),
             ],
@@ -1140,8 +1168,87 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
         const SizedBox(height: 16),
         _sectionTitle('Sorties de sujets (ventes, réformes…)'),
         _buildExitsCard(),
+        const SizedBox(height: 16),
+        _sectionTitle('Effectif fin de journée (calculé)'),
+        _buildEndCountsCard(),
       ],
     );
+  }
+
+  /// Effectif de fin de journée recalculé EN DIRECT : début − mortalité − sorties ± transferts
+  /// (même calcul que endCounts côté serveur). Montre au rédacteur que mortalité ET sorties
+  /// font bien baisser l'effectif, et signale en rouge une salle qui passerait sous zéro.
+  Widget _buildEndCountsCard() {
+    int exitsOf(String room, bool female) => _exits
+        .where((e) => e.roomName == room)
+        .fold<int>(0, (a, e) => a + (female ? e.femaleCount : e.maleCount));
+    int transferNet(String room, bool female) => _report.transfers.fold<int>(0, (a, t) {
+      final n = female ? t.femaleCount : t.maleCount;
+      return a + (t.toRoom == room ? n : 0) - (t.fromRoom == room ? n : 0);
+    });
+
+    final rows = <({String name, int startF, int startM, int endF, int endM})>[];
+    for (final s in _report.startCounts) {
+      final mIdx = _mortality.indexWhere((m) => m.roomName == s.roomName);
+      final mortF = mIdx == -1 ? 0 : _mortality[mIdx].femaleCount;
+      final mortM = mIdx == -1 ? 0 : _mortality[mIdx].maleCount;
+      rows.add((
+        name: s.roomName,
+        startF: s.femaleCount,
+        startM: s.maleCount,
+        endF: s.femaleCount - mortF - exitsOf(s.roomName, true) + transferNet(s.roomName, true),
+        endM: s.maleCount - mortM - exitsOf(s.roomName, false) + transferNet(s.roomName, false),
+      ));
+    }
+    rows.add((
+      name: 'Clinique',
+      startF: _report.clinicStart.femaleCount,
+      startM: _report.clinicStart.maleCount,
+      endF: _report.clinicStart.femaleCount - _clinicMortality.femaleCount,
+      endM: _report.clinicStart.maleCount - _clinicMortality.maleCount,
+    ));
+    final totalStartF = rows.fold<int>(0, (a, r) => a + r.startF);
+    final totalStartM = rows.fold<int>(0, (a, r) => a + r.startM);
+    final totalEndF = rows.fold<int>(0, (a, r) => a + r.endF);
+    final totalEndM = rows.fold<int>(0, (a, r) => a + r.endM);
+
+    Widget line(String name, int sF, int sM, int eF, int eM, {bool bold = false}) {
+      final negative = eF < 0 || eM < 0;
+      final style = TextStyle(
+        fontSize: 12.5,
+        fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+        color: negative ? Colors.red.shade700 : null,
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Expanded(child: Text(name, style: style, overflow: TextOverflow.ellipsis)),
+            Text('F $sF → $eF   ·   M $sM → $eM', style: style),
+          ],
+        ),
+      );
+    }
+
+    final anyNegative = rows.any((r) => r.endF < 0 || r.endM < 0);
+    return _card([
+      Text(
+        'Début → fin de journée (mortalité, sorties et transferts déduits)',
+        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+      ),
+      const SizedBox(height: 6),
+      for (final r in rows) line(r.name, r.startF, r.startM, r.endF, r.endM),
+      const Divider(),
+      line('Total', totalStartF, totalStartM, totalEndF, totalEndM, bold: true),
+      if (anyNegative)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Mortalité + sorties dépassent l\'effectif d\'une salle : corrigez avant de continuer.',
+            style: TextStyle(color: Colors.red.shade700, fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ),
+    ]);
   }
 
   // ---- Sorties de sujets ----
@@ -1181,36 +1288,52 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
     return byId.values.where((r) => r.femaleCount != 0 || r.maleCount != 0).toList();
   }
 
-  Widget _buildExitsCard() {
+  Widget _buildExitsCard() => _card(_exitsContent());
+
+  /// Lignes de sorties + bouton d'ajout. [onlyRoom] : vue de correction d'UNE salle renvoyée
+  /// par le validateur — seules les sorties de cette salle, sans choix de salle (imposée), sans
+  /// les cumuls du lot (hors sujet pour corriger une salle).
+  /// [onlyReasonIds] : correction d'une sortie précise (salle + motif) — seules ces lignes,
+  /// plus les lignes ajoutées pendant la correction (motif pas encore choisi).
+  List<Widget> _exitsContent({String? onlyRoom, Set<String>? onlyReasonIds}) {
     final rooms = _report.startCounts.map((r) => r.roomName).toList();
     final hasReasons = _exitReasons.any((r) => r.isActive);
-    final cumuls = _liveExitCumuls();
-    return _card([
-      if (_exits.isEmpty)
+    final cumuls = onlyRoom == null ? _liveExitCumuls() : const <ExitCumulRow>[];
+    // Index réels dans _exits (les modifications portent sur la liste complète).
+    final indices = [
+      for (var i = 0; i < _exits.length; i++)
+        if ((onlyRoom == null || _exits[i].roomName == onlyRoom) &&
+            (onlyReasonIds == null || _exits[i].reasonId.isEmpty || onlyReasonIds.contains(_exits[i].reasonId)))
+          i,
+    ];
+    return [
+      if (indices.isEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
             hasReasons
-                ? 'Aucune sortie aujourd\'hui. Ajoutez une ligne en cas de vente, réforme…'
+                ? 'Aucune sortie${onlyRoom != null ? " dans cette salle" : " aujourd'hui"}. Ajoutez une ligne en cas de vente, réforme…'
                 : _loadingRefs
                     ? 'Chargement des motifs…'
                     : 'Aucun motif de sortie configuré : l\'administrateur doit en créer (Paramètres → Motifs de sortie).',
             style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
           ),
         ),
-      for (var i = 0; i < _exits.length; i++) ...[
+      for (final i in indices) ...[
         Row(
           children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue: rooms.contains(_exits[i].roomName) ? _exits[i].roomName : null,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Salle', isDense: true, border: OutlineInputBorder()),
-                items: [for (final r in rooms) DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis))],
-                onChanged: (v) => setState(() => _exits[i] = _exits[i].copyWith(roomName: v)),
+            if (onlyRoom == null) ...[
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: rooms.contains(_exits[i].roomName) ? _exits[i].roomName : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Salle', isDense: true, border: OutlineInputBorder()),
+                  items: [for (final r in rooms) DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis))],
+                  onChanged: (v) => setState(() => _exits[i] = _exits[i].copyWith(roomName: v)),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: DropdownButtonFormField<String>(
                 initialValue: _exits[i].reasonId.isEmpty ? null : _exits[i].reasonId,
@@ -1267,7 +1390,7 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             onPressed: () => setState(
-              () => _exits.add(RoomExitEntry(roomName: rooms.first, reasonId: '', reasonName: '')),
+              () => _exits.add(RoomExitEntry(roomName: onlyRoom ?? rooms.first, reasonId: '', reasonName: '')),
             ),
             icon: const Icon(Icons.add, color: DailyReportColors.green700),
             label: const Text('Ajouter une sortie', style: TextStyle(color: DailyReportColors.green700)),
@@ -1278,7 +1401,7 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
         for (final c in cumuls)
           _readonlyRow('Cumul ${c.reasonName}', 'F ${c.femaleCount} · M ${c.maleCount}'),
       ],
-    ]);
+    ];
   }
 
   // ---- Indicateurs recalculés EN DIRECT pendant la saisie ----

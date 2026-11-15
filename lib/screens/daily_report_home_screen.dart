@@ -17,6 +17,7 @@ import 'feed_reception_screen.dart';
 import 'egg_shipment_screen.dart';
 import 'egg_shipment_history_screen.dart';
 import 'inventory_screen.dart';
+import 'exit_history_screen.dart';
 
 /// Accueil du rapport du jour (maquette écran 02) : statut, motif de renvoi éventuel, bouton
 /// principal adaptatif — point d'entrée du parcours rédacteur.
@@ -303,6 +304,20 @@ class _DailyReportHomeScreenState extends State<DailyReportHomeScreen> {
           context,
           MaterialPageRoute(builder: (_) => AdminRoomTransferEditScreen(farm: _farm!)),
         ).then((_) => _load()),
+      ),
+      // Consultation seule : les sorties se saisissent dans le rapport du jour.
+      (
+        icon: Icons.logout_rounded,
+        color: DailyReportColors.blue600,
+        title: 'Sorties de sujets',
+        subtitle: 'Historique des ventes, réformes…',
+        badgeCount: 0,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ExitHistoryScreen(farmId: _farm!.id!, farmName: _farm!.name),
+          ),
+        ),
       ),
       (
         icon: Icons.egg_outlined,

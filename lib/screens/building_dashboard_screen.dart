@@ -11,6 +11,7 @@ import 'lot_egg_cumul_history_screen.dart';
 import 'lot_mortality_cumul_history_screen.dart';
 import 'building_tracking_detail_screen.dart';
 import 'room_transfer_history_screen.dart';
+import 'exit_history_screen.dart';
 
 // Mêmes seuils que la liste de Suivi bâtiment (voir building_tracking_screen.dart).
 final _mortalityFemaleColor = Colors.red.shade400;
@@ -184,6 +185,22 @@ class _BuildingDashboardScreenState extends State<BuildingDashboardScreen> {
                 context,
                 MaterialPageRoute(
                   builder: (_) => RoomTransferHistoryScreen(
+                    farmId: item.farmId,
+                    farmName: item.farmName,
+                    lotNumber: item.lotNumber,
+                  ),
+                ),
+              ),
+            ),
+            _actionTile(
+              icon: Icons.logout_rounded,
+              color: DailyReportColors.blue600,
+              title: 'Sorties de sujets',
+              subtitle: 'Historique des ventes, réformes…',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ExitHistoryScreen(
                     farmId: item.farmId,
                     farmName: item.farmName,
                     lotNumber: item.lotNumber,

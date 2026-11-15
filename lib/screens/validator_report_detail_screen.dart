@@ -12,6 +12,8 @@ const List<String> kRejectReasonChips = [
   'Chiffre incohérent',
   'Stock à vérifier',
   'Photo manquante',
+  'Sorties de sujets à vérifier',
+  'Visites à compléter',
 ];
 
 /// Catégories flagables par salle — un motif texte libre ne dit pas AU RÉDACTEUR quel chiffre
@@ -33,6 +35,7 @@ const List<({String field, String label})> kGlobalFlagFields = [
   (field: 'water', label: 'Eau'),
   (field: 'treatments', label: 'Traitements'),
   (field: 'staff', label: 'Personnel'),
+  (field: 'visits', label: 'Visites'),
   (field: 'observation', label: 'Observation'),
 ];
 
@@ -92,10 +95,29 @@ class _ValidatorReportDetailScreenState extends State<ValidatorReportDetailScree
     });
   }
 
+  /// Sorties de sujets : flaggables PAR SALLE ET PAR MOTIF — une puce « Sortie Vente » par motif
+  /// saisi dans la salle (field = « exits:ID_DU_MOTIF »), pour que le rédacteur sache exactement
+  /// quelle ligne revoir. Plus, dans TOUTES les salles, une puce générique « Sorties de sujets »
+  /// (field = « exits ») : sortie oubliée à ajouter dans cette salle — le rédacteur voit alors
+  /// toutes les lignes de la salle et peut en ajouter.
+  List<({String field, String label})> _exitFlagFields(String roomName) {
+    final reasons = <String, String>{};
+    for (final e in _report.exits.where((e) => e.roomName == roomName)) {
+      reasons.putIfAbsent(e.reasonId, () => e.reasonName);
+    }
+    return [
+      (field: 'exits', label: 'Sorties de sujets'),
+      for (final r in reasons.entries) (field: 'exits:${r.key}', label: 'Sortie ${r.value}'),
+    ];
+  }
+
+  List<({String field, String label})> _allRoomFlagFields(String roomName) =>
+      [..._roomFlagFields, ..._exitFlagFields(roomName)];
+
   List<RejectionFlag> _buildFlags() {
     final flags = <RejectionFlag>[];
     for (final room in _report.startCounts) {
-      for (final f in kRoomFlagFields) {
+      for (final f in _allRoomFlagFields(room.roomName)) {
         if (_selectedFlagKeys.contains(_flagKey(room.roomName, f.field))) {
           flags.add(RejectionFlag(roomName: room.roomName, field: f.field, label: f.label));
         }
@@ -307,6 +329,12 @@ class _ValidatorReportDetailScreenState extends State<ValidatorReportDetailScree
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Export PDF aussi EN HAUT (en plus du bas) : pas besoin de défiler tout le
+          // récapitulatif. Rapport validé uniquement, comme le bouton du bas.
+          if (_report.status == 'valide') ...[
+            DailyReportPdfButton(report: _report),
+            const SizedBox(height: 12),
+          ],
           DailyReportFullSummary(report: _report, isProduction: _isProduction),
           // Export PDF : disponible (validateur et admin) une fois le rapport validé.
           if (_report.status == 'valide') ...[
@@ -438,7 +466,7 @@ class _ValidatorReportDetailScreenState extends State<ValidatorReportDetailScree
           Wrap(
             spacing: 6,
             runSpacing: 6,
-            children: _roomFlagFields.map((f) {
+            children: _allRoomFlagFields(roomName).map((f) {
               final selected = _selectedFlagKeys.contains(_flagKey(roomName, f.field));
               return ChoiceChip(
                 label: Text(f.label),

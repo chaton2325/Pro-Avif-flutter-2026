@@ -3262,6 +3262,28 @@ class MongoService {
     return TransferHistoryPagedResult(data: []);
   }
 
+  Future<ExitHistoryPagedResult> getExitsHistory(
+    String farmId, {
+    String? lotNumber,
+    String? reasonId,
+    int skip = 0,
+    int limit = 20,
+  }) async {
+    final uri = Uri.parse('$baseUrl/daily-reports/building-tracking/$farmId/exits-history').replace(
+      queryParameters: {
+        if (lotNumber != null) 'lotNumber': lotNumber,
+        if (reasonId != null) 'reasonId': reasonId,
+        'skip': '$skip',
+        'limit': '$limit',
+      },
+    );
+    final response = await http.get(uri);
+    if (response.statusCode == 200) {
+      return ExitHistoryPagedResult.fromMap(jsonDecode(response.body));
+    }
+    return ExitHistoryPagedResult(data: []);
+  }
+
   // ---- Référentiels admin : traitements (vaccins/médicaments) ----
 
   Future<List<TreatmentReference>> getTreatmentReferences({String? type}) async {

@@ -79,6 +79,12 @@ class _DailyReportSummaryScreenState extends State<DailyReportSummaryScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Export PDF aussi EN HAUT (en plus du bas) : pas besoin de défiler tout le
+          // récapitulatif. Rapport validé uniquement, comme le bouton du bas.
+          if (_report.status == 'valide') ...[
+            DailyReportPdfButton(report: _report),
+            const SizedBox(height: 12),
+          ],
           DailyReportFullSummary(report: _report, isProduction: _isProduction),
           // Export PDF : uniquement une fois le rapport validé par le validateur.
           if (_report.status == 'valide') ...[
