@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../utils/daily_report_colors.dart';
 import '../widgets/daily_report_widgets.dart';
 import 'admin_daily_report_users_screen.dart';
+import 'admin_exit_reasons_screen.dart';
 import 'admin_farm_staff_screen.dart';
 import 'admin_farms_settings_screen.dart';
 import 'admin_hatcheries_screen.dart';
@@ -49,6 +50,13 @@ class AdminDailyReportSettingsTab extends StatelessWidget {
         title: 'Vaccins & médicaments',
         subtitle: 'Référentiel des traitements',
         builder: (BuildContext c) => const AdminTreatmentReferencesScreen(),
+      ),
+      (
+        icon: Icons.logout_rounded,
+        color: DailyReportColors.yellow600,
+        title: 'Motifs de sortie',
+        subtitle: 'Ventes, réformes… des sujets',
+        builder: (BuildContext c) => const AdminExitReasonsScreen(),
       ),
     ];
 

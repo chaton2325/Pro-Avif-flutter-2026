@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/farm.dart';
 import '../models/formula.dart';
 import '../models/lot_headcount.dart' show RoomHeadcount;
 import '../models/cumul.dart';
+import '../models/exit_reason.dart';
+import '../models/farm_daily_report.dart' show ExitCumulRow;
 import '../services/mongo_service.dart';
 import '../utils/daily_report_colors.dart';
 import '../widgets/daily_report_widgets.dart';
@@ -35,7 +38,7 @@ class _AdminCumulsScreenState extends State<AdminCumulsScreen> with SingleTicker
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -50,7 +53,7 @@ class _AdminCumulsScreenState extends State<AdminCumulsScreen> with SingleTicker
       backgroundColor: DailyReportColors.surface,
       appBar: dailyReportAppBar(
         'Cumuls',
-        subtitle: 'Aliment & mortalité : cumulés auto · Œufs : compteur manuel',
+        subtitle: 'Aliment, mortalité & sorties : cumulés auto · Œufs : compteur manuel',
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: Colors.white,
@@ -60,6 +63,7 @@ class _AdminCumulsScreenState extends State<AdminCumulsScreen> with SingleTicker
             Tab(text: 'Aliment'),
             Tab(text: 'Œufs'),
             Tab(text: 'Mortalité'),
+            Tab(text: 'Sorties'),
           ],
         ),
       ),
@@ -69,6 +73,7 @@ class _AdminCumulsScreenState extends State<AdminCumulsScreen> with SingleTicker
           _FeedCumulTab(),
           _EggCumulTab(),
           _MortalityCumulTab(),
+          _ExitCumulTab(),
         ],
       ),
     );
@@ -1166,6 +1171,359 @@ class _AdminMortalityCumulEditScreenState extends State<AdminMortalityCumulEditS
                 decoration: const InputDecoration(labelText: 'Mâles', isDense: true, border: OutlineInputBorder()),
               ),
             ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sorties de sujets (ventes, réformes…) — par motif et par sexe. Cet écran ne gère que la
+// valeur de départ, incrémentée ensuite automatiquement par les rapports journaliers.
+// ---------------------------------------------------------------------------
+
+class _ExitCumulTab extends StatefulWidget {
+  const _ExitCumulTab();
+
+  @override
+  State<_ExitCumulTab> createState() => _ExitCumulTabState();
+}
+
+class _ExitCumulTabState extends State<_ExitCumulTab> {
+  final MongoService _mongoService = MongoService();
+  List<Farm> _farms = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final farms = List.of(await _mongoService.getFarms())
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (!mounted) return;
+    setState(() {
+      _farms = farms;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _loading
+        ? const Center(child: CircularProgressIndicator(color: DailyReportColors.green700))
+        : RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: DailyReportColors.yellow100,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    "Le cumul des sorties (par motif et par sexe) s'incrémente automatiquement à "
+                    "chaque rapport journalier. Ici, on ne saisit que la valeur de DÉPART (avant "
+                    "le suivi dans l'appli) : une nouvelle saisie REMPLACE la valeur existante. "
+                    "Les motifs se créent dans Paramètres → Motifs de sortie.",
+                    style: TextStyle(fontSize: 12, color: DailyReportColors.yellow600, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const DailyReportSectionLabel('Par ferme'),
+                if (_farms.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 30),
+                    child: Center(child: Text('Aucun bâtiment trouvé.', style: TextStyle(color: Colors.grey.shade500))),
+                  )
+                else
+                  DailyReportFarmGrid(children: [for (final f in _farms) _farmCard(f)]),
+              ],
+            ),
+          );
+  }
+
+  Widget _farmCard(Farm f) {
+    return DailyReportFarmGridCard(
+      title: f.name,
+      accentColor: DailyReportColors.yellow600,
+      onTap: () async {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => AdminExitCumulEditScreen(farm: f)));
+        _load();
+      },
+    );
+  }
+}
+
+/// Saisie de la valeur de DÉPART du cumul des sorties — pour une ferme + un lot, par motif et
+/// par sexe. Les champs sont préremplis avec la valeur actuelle et représentent la valeur
+/// TOTALE voulue : l'enregistrement REMPLACE la valeur du motif.
+class AdminExitCumulEditScreen extends StatefulWidget {
+  final Farm farm;
+
+  const AdminExitCumulEditScreen({super.key, required this.farm});
+
+  @override
+  State<AdminExitCumulEditScreen> createState() => _AdminExitCumulEditScreenState();
+}
+
+class _AdminExitCumulEditScreenState extends State<AdminExitCumulEditScreen> {
+  final MongoService _mongoService = MongoService();
+  List<String> _lotNumbers = [];
+  String? _selectedLot;
+  bool _loading = true;
+  List<ExitReason> _reasons = [];
+  // Clé = reasonId ; valeur = contrôleurs F/M.
+  final Map<String, Map<String, TextEditingController>> _controllers = {};
+  bool _saving = false;
+  String? _message;
+  bool _success = false;
+  LotExitCumul? _existingCumul;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final reasons = await _mongoService.getExitReasons();
+    final lots = List.of(await _mongoService.getLots())..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final currentLot = await _mongoService.getCurrentLotForFarm(widget.farm.name);
+    final numbers = <String>{...lots.map((l) => l.number), if (currentLot != null) currentLot}.toList();
+    if (!mounted) return;
+    setState(() {
+      _reasons = reasons;
+      for (final r in reasons) {
+        _controllers[r.id!] = {
+          'femaleCount': TextEditingController(text: '0'),
+          'maleCount': TextEditingController(text: '0'),
+        };
+      }
+      _lotNumbers = numbers;
+      _selectedLot = currentLot;
+      _loading = false;
+    });
+    if (_selectedLot != null) _loadExisting();
+  }
+
+  @override
+  void dispose() {
+    for (final fields in _controllers.values) {
+      for (final c in fields.values) {
+        c.dispose();
+      }
+    }
+    super.dispose();
+  }
+
+  void _resetControllers() {
+    for (final r in _reasons) {
+      _controllers[r.id!]!['femaleCount']!.text = '${_currentFor(r.id!, 'femaleCount')}';
+      _controllers[r.id!]!['maleCount']!.text = '${_currentFor(r.id!, 'maleCount')}';
+    }
+  }
+
+  Future<void> _onLotSelected(String? lot) async {
+    setState(() {
+      _selectedLot = lot;
+      _existingCumul = null;
+      _resetControllers();
+      _message = null;
+    });
+    await _loadExisting();
+  }
+
+  Future<void> _loadExisting() async {
+    if (_selectedLot == null || _selectedLot!.trim().isEmpty) return;
+    final existing = await _mongoService.getLotExitCumul(widget.farm.name, _selectedLot!.trim());
+    if (!mounted) return;
+    setState(() {
+      _existingCumul = existing;
+      _resetControllers();
+      _message = existing == null ? 'Aucune valeur de départ enregistrée pour ce lot.' : null;
+    });
+  }
+
+  int _currentFor(String reasonId, String field) {
+    for (final r in _existingCumul?.reasons ?? const <ExitCumulRow>[]) {
+      if (r.reasonId == reasonId) return field == 'femaleCount' ? r.femaleCount : r.maleCount;
+    }
+    return 0;
+  }
+
+  Future<void> _save() async {
+    if (_selectedLot == null || _selectedLot!.trim().isEmpty) {
+      setState(() {
+        _message = 'Choisissez un numéro de lot.';
+        _success = false;
+      });
+      return;
+    }
+    final changed = <ExitReason, Map<String, int>>{};
+    for (final r in _reasons) {
+      final values = {
+        'femaleCount': int.tryParse(_controllers[r.id!]!['femaleCount']!.text) ?? 0,
+        'maleCount': int.tryParse(_controllers[r.id!]!['maleCount']!.text) ?? 0,
+      };
+      // Seuls les motifs dont une valeur diffère de la valeur actuelle sont envoyés.
+      if (values['femaleCount'] != _currentFor(r.id!, 'femaleCount') ||
+          values['maleCount'] != _currentFor(r.id!, 'maleCount')) {
+        changed[r] = values;
+      }
+    }
+    if (changed.isEmpty) {
+      setState(() {
+        _message = 'Aucune modification à enregistrer.';
+        _success = false;
+      });
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _message = null;
+    });
+    String? error;
+    for (final e in changed.entries) {
+      final result = await _mongoService.addLotExitCumul(
+        farmName: widget.farm.name,
+        lotNumber: _selectedLot!.trim(),
+        reasonId: e.key.id!,
+        reasonName: e.key.name,
+        femaleCount: e.value['femaleCount']!,
+        maleCount: e.value['maleCount']!,
+      );
+      if (result.error != null) {
+        error = result.error;
+        break;
+      }
+      _existingCumul = result.cumul;
+    }
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _success = error == null;
+      _message = error ?? 'Valeur de départ mise à jour.';
+      if (error == null) _resetControllers();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: DailyReportColors.surface,
+      appBar: dailyReportAppBar(widget.farm.name, subtitle: 'Cumul des sorties — valeur de départ'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: DailyReportColors.green700))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                DailyReportCard(children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedLot,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Numéro de lot', border: OutlineInputBorder()),
+                    hint: const Text('Choisir un lot'),
+                    items: [for (final n in _lotNumbers) DropdownMenuItem(value: n, child: Text(n))],
+                    onChanged: _onLotSelected,
+                  ),
+                ]),
+                const SizedBox(height: 18),
+                const DailyReportSectionLabel('Valeur de départ — par motif', icon: Icons.edit_outlined),
+                if (_reasons.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      'Aucun motif de sortie. Créez-en dans Paramètres → Motifs de sortie.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey.shade500),
+                    ),
+                  )
+                else
+                  for (final r in _reasons) _reasonCard(r),
+                if (_message != null)
+                  Container(
+                    margin: const EdgeInsets.only(top: 4, bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _success ? DailyReportColors.green100 : DailyReportColors.yellow100,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      _message!,
+                      style: TextStyle(
+                        color: _success ? DailyReportColors.green900 : DailyReportColors.yellow600,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: DailyReportColors.green700,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: _saving || _reasons.isEmpty ? null : _save,
+                    child: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text('Enregistrer', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _reasonCard(ExitReason r) {
+    return DailyReportCard(
+      children: [
+        Row(
+          children: [
+            Icon(Icons.logout_rounded, size: 18, color: r.isActive ? DailyReportColors.yellow600 : Colors.grey),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                r.isActive ? r.name : '${r.name} (inactif)',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Départ actuel : F ${_currentFor(r.id!, 'femaleCount')} · M ${_currentFor(r.id!, 'maleCount')}',
+          style: TextStyle(color: Colors.grey.shade500, fontSize: 11),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final f in const [('femaleCount', 'Femelles'), ('maleCount', 'Mâles')])
+              SizedBox(
+                width: 130,
+                child: TextField(
+                  controller: _controllers[r.id!]![f.$1],
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(labelText: f.$2, isDense: true, border: const OutlineInputBorder()),
+                ),
+              ),
           ],
         ),
       ],

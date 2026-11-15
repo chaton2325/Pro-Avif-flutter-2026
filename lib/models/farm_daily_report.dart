@@ -196,6 +196,10 @@ class DailyReportMortality {
   final int cumulativeMale;
   final double? rateFemalePercent;
   final double? rateMalePercent;
+  // Effectif initial du lot (base des taux) — null sur un rapport pas encore recalculé
+  // depuis l'ajout de ce champ côté serveur.
+  final int? initialTotalFemale;
+  final int? initialTotalMale;
 
   DailyReportMortality({
     this.byRoom = const [],
@@ -209,6 +213,8 @@ class DailyReportMortality {
     this.cumulativeMale = 0,
     this.rateFemalePercent,
     this.rateMalePercent,
+    this.initialTotalFemale,
+    this.initialTotalMale,
   }) : clinic = clinic ?? SexCount();
 
   factory DailyReportMortality.fromMap(Map<String, dynamic>? map) {
@@ -229,6 +235,8 @@ class DailyReportMortality {
       cumulativeMale: (map['cumulativeMale'] as num?)?.toInt() ?? 0,
       rateFemalePercent: (map['rateFemalePercent'] as num?)?.toDouble(),
       rateMalePercent: (map['rateMalePercent'] as num?)?.toDouble(),
+      initialTotalFemale: (map['initialTotalFemale'] as num?)?.toInt(),
+      initialTotalMale: (map['initialTotalMale'] as num?)?.toInt(),
     );
   }
 }
@@ -254,6 +262,105 @@ class RoomTransferEntry {
     return RoomTransferEntry(
       fromRoom: map['fromRoom'] as String? ?? '',
       toRoom: map['toRoom'] as String? ?? '',
+      femaleCount: (map['femaleCount'] as num?)?.toInt() ?? 0,
+      maleCount: (map['maleCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// Visite reçue sur la ferme ce jour-là (vétérinaire, technicien, client…) — registre de
+/// biosécurité, saisie libre par le rédacteur.
+class VisitEntry {
+  final String name;
+  final String? organization; // qualité / structure
+  final String? purpose; // motif
+  final String? time; // heure d'arrivée "HH:mm"
+
+  VisitEntry({required this.name, this.organization, this.purpose, this.time});
+
+  Map<String, dynamic> toMap() => {
+    'name': name,
+    'organization': organization,
+    'purpose': purpose,
+    'time': time,
+  };
+
+  factory VisitEntry.fromMap(Map<String, dynamic> map) {
+    return VisitEntry(
+      name: map['name'] as String? ?? '',
+      organization: map['organization'] as String?,
+      purpose: map['purpose'] as String?,
+      time: map['time'] as String?,
+    );
+  }
+
+  /// « Vétérinaire · Vaccination · 09:30 » — les parties vides sont omises.
+  String get details => [
+    if (organization != null && organization!.trim().isNotEmpty) organization!.trim(),
+    if (purpose != null && purpose!.trim().isNotEmpty) purpose!.trim(),
+    if (time != null && time!.trim().isNotEmpty) time!.trim(),
+  ].join(' · ');
+}
+
+/// Sortie de sujets (vente, réforme…) saisie dans le rapport : une salle, un motif (référentiel
+/// admin, nom dénormalisé), un effectif par sexe. Fait baisser endCounts comme la mortalité,
+/// sans entrer dans le taux de mortalité.
+class RoomExitEntry {
+  final String roomName;
+  final String reasonId;
+  final String reasonName;
+  final int femaleCount;
+  final int maleCount;
+
+  RoomExitEntry({
+    required this.roomName,
+    required this.reasonId,
+    required this.reasonName,
+    this.femaleCount = 0,
+    this.maleCount = 0,
+  });
+
+  RoomExitEntry copyWith({String? roomName, String? reasonId, String? reasonName, int? femaleCount, int? maleCount}) =>
+      RoomExitEntry(
+        roomName: roomName ?? this.roomName,
+        reasonId: reasonId ?? this.reasonId,
+        reasonName: reasonName ?? this.reasonName,
+        femaleCount: femaleCount ?? this.femaleCount,
+        maleCount: maleCount ?? this.maleCount,
+      );
+
+  Map<String, dynamic> toMap() => {
+    'roomName': roomName,
+    'reasonId': reasonId,
+    'reasonName': reasonName,
+    'femaleCount': femaleCount,
+    'maleCount': maleCount,
+  };
+
+  factory RoomExitEntry.fromMap(Map<String, dynamic> map) {
+    return RoomExitEntry(
+      roomName: map['roomName'] as String? ?? '',
+      reasonId: map['reasonId'] as String? ?? '',
+      reasonName: map['reasonName'] as String? ?? '',
+      femaleCount: (map['femaleCount'] as num?)?.toInt() ?? 0,
+      maleCount: (map['maleCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// Cumul des sorties d'un motif sur le lot (toutes salles), par sexe — calculé serveur.
+class ExitCumulRow {
+  final String reasonId;
+  final String reasonName;
+  final int femaleCount;
+  final int maleCount;
+
+  ExitCumulRow({required this.reasonId, required this.reasonName, this.femaleCount = 0, this.maleCount = 0});
+
+  factory ExitCumulRow.fromMap(Map<String, dynamic> map) {
+    return ExitCumulRow(
+      reasonId: map['reasonId'] as String? ?? '',
+      reasonName: map['reasonName'] as String? ?? '',
       femaleCount: (map['femaleCount'] as num?)?.toInt() ?? 0,
       maleCount: (map['maleCount'] as num?)?.toInt() ?? 0,
     );
@@ -491,12 +598,15 @@ class FarmDailyReport {
   final DailyReportAliment aliment;
   final DailyReportMortality mortality;
   final List<RoomTransferEntry> transfers;
+  final List<RoomExitEntry> exits;
+  final List<ExitCumulRow> exitsCumulative;
   final List<RoomHeadcount> endCounts;
   final SexCount clinicEnd;
   final List<RoomProduction> production;
   final double? waterLiters;
   final List<TreatmentEntry> treatments;
   final List<StaffStatusEntry> staffStatuses;
+  final List<VisitEntry> visits;
   final String? observation;
   // Stock d'œufs GLOBAL du bâtiment (clés oac/po/dj/cas/sal) : brut jusqu'à ce rapport ; expédié et
   // restant ne sont renseignés qu'à la validation (vides sur un ancien rapport validé).
@@ -529,12 +639,15 @@ class FarmDailyReport {
     DailyReportAliment? aliment,
     DailyReportMortality? mortality,
     this.transfers = const [],
+    this.exits = const [],
+    this.exitsCumulative = const [],
     this.endCounts = const [],
     SexCount? clinicEnd,
     this.production = const [],
     this.waterLiters,
     this.treatments = const [],
     this.staffStatuses = const [],
+    this.visits = const [],
     this.observation,
     this.eggStock = const {},
     this.eggStockShipped = const {},
@@ -564,8 +677,8 @@ class FarmDailyReport {
     return total > 0 ? declassed / total * 100 : null;
   }
 
-  /// Taux de ponte du jour, toutes salles confondues (PO du jour / effectif femelles au début
-  /// de ce jour, en %) — même formule que BuildingTrackingItem.layingRatePercent (Suivi
+  /// Taux de ponte du jour, toutes salles confondues (tous les œufs du jour / effectif femelles
+  /// au début de ce jour, en %) — même formule que BuildingTrackingItem.layingRatePercent (Suivi
   /// Bâtiment), recalculée ici pour l'afficher dans le récapitulatif du rapport lui-même
   /// (rédacteur avant envoi, validateur avant validation), pas seulement dans Suivi Bâtiment.
   /// null tant qu'aucune femelle n'est déclarée en début de journée (division évitée plutôt
@@ -603,6 +716,12 @@ class FarmDailyReport {
       transfers: (map['transfers'] as List<dynamic>? ?? [])
           .map((t) => RoomTransferEntry.fromMap(t as Map<String, dynamic>))
           .toList(),
+      exits: (map['exits'] as List<dynamic>? ?? [])
+          .map((e) => RoomExitEntry.fromMap(e as Map<String, dynamic>))
+          .toList(),
+      exitsCumulative: (map['exitsCumulative'] as List<dynamic>? ?? [])
+          .map((e) => ExitCumulRow.fromMap(e as Map<String, dynamic>))
+          .toList(),
       endCounts: (map['endCounts'] as List<dynamic>? ?? [])
           .map((r) => RoomHeadcount.fromMap(r as Map<String, dynamic>))
           .toList(),
@@ -616,6 +735,9 @@ class FarmDailyReport {
           .toList(),
       staffStatuses: (map['staffStatuses'] as List<dynamic>? ?? [])
           .map((s) => StaffStatusEntry.fromMap(s as Map<String, dynamic>))
+          .toList(),
+      visits: (map['visits'] as List<dynamic>? ?? [])
+          .map((v) => VisitEntry.fromMap(v as Map<String, dynamic>))
           .toList(),
       observation: map['observation'] as String?,
       eggStock: _intMap(map['eggStock']),

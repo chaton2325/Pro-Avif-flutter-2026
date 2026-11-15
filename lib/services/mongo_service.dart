@@ -37,6 +37,7 @@ import '../models/current_headcount.dart';
 import '../models/current_egg_stock.dart';
 import '../models/farm_daily_report.dart';
 import '../models/treatment_reference.dart';
+import '../models/exit_reason.dart';
 import '../models/farm_staff.dart';
 import '../models/daily_report_notification.dart';
 import '../models/cumul.dart';
@@ -2490,13 +2491,16 @@ class MongoService {
     List<RoomHeadcount>? mortalityByRoom,
     SexCount? clinicMortality,
     List<RoomTransferEntry>? transfers,
+    List<RoomExitEntry>? exits,
     List<RoomProduction>? production,
     double? waterLiters,
     List<TreatmentEntry>? treatments,
     List<StaffStatusEntry>? staffStatuses,
+    List<VisitEntry>? visits,
     String? observation,
   }) async {
     final body = <String, dynamic>{'performedBy': _redacteurName};
+    if (visits != null) body['visits'] = visits.map((v) => v.toMap()).toList();
     if (consumptionByRoom != null) {
       body['consumptionByRoom'] = consumptionByRoom.map((c) => c.toMap()).toList();
     }
@@ -2505,6 +2509,7 @@ class MongoService {
     }
     if (clinicMortality != null) body['clinicMortality'] = clinicMortality.toMap();
     if (transfers != null) body['transfers'] = transfers.map((t) => t.toMap()).toList();
+    if (exits != null) body['exits'] = exits.map((e) => e.toMap()).toList();
     if (production != null) body['production'] = production.map((p) => p.toMap()).toList();
     if (waterLiters != null) body['waterLiters'] = waterLiters;
     if (treatments != null) body['treatments'] = treatments.map((t) => t.toMap()).toList();
@@ -3114,6 +3119,50 @@ class MongoService {
     return LotMortalityCumulHistoryPagedResult(data: []);
   }
 
+  Future<LotExitCumul?> getLotExitCumul(String farmName, String lotNumber) async {
+    final uri = Uri.parse('$baseUrl/cumuls/exits').replace(
+      queryParameters: {'farmName': farmName, 'lotNumber': lotNumber},
+    );
+    final response = await http.get(uri);
+    if (response.statusCode == 200 && response.body != 'null') {
+      final data = jsonDecode(response.body);
+      if (data == null) return null;
+      return LotExitCumul.fromMap(data);
+    }
+    return null;
+  }
+
+  Future<({LotExitCumul? cumul, String? error})> addLotExitCumul({
+    required String farmName,
+    required String lotNumber,
+    required String reasonId,
+    required String reasonName,
+    int femaleCount = 0,
+    int maleCount = 0,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/cumuls/exits/add'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'farmName': farmName,
+        'lotNumber': lotNumber,
+        'reasonId': reasonId,
+        'reasonName': reasonName,
+        'femaleCount': femaleCount,
+        'maleCount': maleCount,
+        'performedBy': _redacteurName,
+      }),
+    );
+    if (response.statusCode == 200) {
+      return (cumul: LotExitCumul.fromMap(jsonDecode(response.body)), error: null);
+    }
+    try {
+      return (cumul: null, error: jsonDecode(response.body)['detail']?.toString() ?? 'Erreur inconnue');
+    } catch (_) {
+      return (cumul: null, error: 'Erreur inconnue');
+    }
+  }
+
   Future<List<BuildingCumulItem>> getBuildingCumuls() async {
     final response = await http.get(Uri.parse('$baseUrl/cumuls/building-tracking'));
     if (response.statusCode == 200) {
@@ -3250,6 +3299,43 @@ class MongoService {
 
   Future<void> deleteTreatmentReference(String id) async {
     await http.delete(Uri.parse('$baseUrl/treatment-references/$id'));
+  }
+
+  // ---- Référentiels admin : motifs de sortie de sujets (ventes, réformes…) ----
+
+  Future<List<ExitReason>> getExitReasons() async {
+    final response = await http.get(Uri.parse('$baseUrl/exit-reasons'));
+    if (response.statusCode == 200) {
+      return (jsonDecode(response.body) as List<dynamic>)
+          .map((r) => ExitReason.fromMap(r as Map<String, dynamic>))
+          .toList();
+    }
+    return [];
+  }
+
+  /// Crée (id null) ou modifie un motif ; renvoie le message d'erreur du serveur, ou null.
+  Future<String?> saveExitReason(ExitReason reason) async {
+    final response = reason.id == null
+        ? await http.post(
+            Uri.parse('$baseUrl/exit-reasons'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(reason.toMap()),
+          )
+        : await http.put(
+            Uri.parse('$baseUrl/exit-reasons/${reason.id}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(reason.toMap()),
+          );
+    if (response.statusCode == 200 || response.statusCode == 201) return null;
+    try {
+      return jsonDecode(response.body)['detail']?.toString() ?? 'Erreur inconnue';
+    } catch (_) {
+      return 'Erreur inconnue';
+    }
+  }
+
+  Future<void> deleteExitReason(String id) async {
+    await http.delete(Uri.parse('$baseUrl/exit-reasons/$id'));
   }
 
   // ---- Référentiels admin : personnel affecté à une ferme ----

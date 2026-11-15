@@ -20,17 +20,6 @@ const Map<String, String> _kStaffStatusLabels = {
 /// sanctionné en dernier — le plus sévère, jamais noyé dans le reste.
 const List<String> _kStaffStatusOrder = ['present', 'affecte', 'repos', 'permission', 'absent', 'malade', 'sanctionne'];
 
-/// Une couleur par statut (jamais deux fois la même) pour que le groupe "Présent" ne se
-/// confonde jamais visuellement avec "Absent" ou "Sanctionné" dans le récapitulatif.
-const Map<String, Color> _kStaffStatusColors = {
-  'present': DailyReportColors.green700,
-  'affecte': Colors.teal,
-  'repos': DailyReportColors.blue600,
-  'permission': DailyReportColors.purple600,
-  'absent': Colors.red,
-  'malade': Colors.deepOrange,
-  'sanctionne': Color(0xFF7A0000),
-};
 
 /// Contenu complet d'un rapport journalier — effectifs par salle, aliment (reçu +
 /// consommation par salle et par sexe), mortalité par salle, transferts, production
@@ -203,6 +192,33 @@ class DailyReportFullSummary extends StatelessWidget {
           ],
         ),
 
+        // Sorties (ventes, réformes…) : juste après la mortalité, même ordre que la saisie —
+        // les deux font baisser les effectifs. Affiché même sans sortie ce jour dès qu'un cumul
+        // existe, pour que le validateur voie toujours où en est le lot.
+        if (report.exits.isNotEmpty || report.exitsCumulative.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          DailyReportSectionLabel('Sorties de sujets (ventes, réformes…)', icon: Icons.logout_rounded),
+          DailyReportCard(
+            accentColor: DailyReportColors.blue600,
+            children: [
+              _rowHighlight(
+                'Aujourd\'hui (F/M)',
+                '${report.exits.fold<int>(0, (a, e) => a + e.femaleCount)} F · '
+                    '${report.exits.fold<int>(0, (a, e) => a + e.maleCount)} M',
+              ),
+              for (final e in report.exits)
+                _row('${e.reasonName} · ${e.roomName}', '${e.femaleCount} F · ${e.maleCount} M'),
+              if (report.exits.isEmpty)
+                Text('Aucune sortie aujourd\'hui.', style: TextStyle(color: Colors.grey.shade500, fontSize: 12.5)),
+              if (report.exitsCumulative.isNotEmpty) ...[
+                const Divider(),
+                for (final c in report.exitsCumulative)
+                  _row('Cumul ${c.reasonName}', '${c.femaleCount} F · ${c.maleCount} M'),
+              ],
+            ],
+          ),
+        ],
+
         const SizedBox(height: 16),
         DailyReportSectionLabel('Aliment', icon: Icons.grain_rounded),
         DailyReportCard(children: [
@@ -292,6 +308,14 @@ class DailyReportFullSummary extends StatelessWidget {
           ]),
         ],
 
+        const SizedBox(height: 16),
+        DailyReportSectionLabel('Visites', icon: Icons.person_pin_circle_outlined),
+        DailyReportCard(children: [
+          if (report.visits.isEmpty)
+            Text('Aucune visite aujourd\'hui.', style: TextStyle(color: Colors.grey.shade500, fontSize: 12.5)),
+          for (final v in report.visits) _row(v.name, v.details.isEmpty ? '—' : v.details),
+        ]),
+
         if (report.observation != null && report.observation!.trim().isNotEmpty) ...[
           const SizedBox(height: 16),
           DailyReportSectionLabel('Observation', icon: Icons.notes_rounded),
@@ -312,7 +336,7 @@ class DailyReportFullSummary extends StatelessWidget {
         ? report.staffStatuses.where((s) => s.status == status).toList()
         : report.staffStatuses.where((s) => !_kStaffStatusOrder.contains(s.status)).toList();
     if (members.isEmpty) return const SizedBox.shrink();
-    final color = status != null ? (_kStaffStatusColors[status] ?? Colors.grey) : Colors.grey;
+    final color = status != null ? (kStaffStatusColors[status] ?? Colors.grey) : Colors.grey;
     final label = status != null ? (_kStaffStatusLabels[status] ?? status) : 'Autre';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

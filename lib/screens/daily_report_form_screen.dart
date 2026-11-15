@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/farm_daily_report.dart';
 import '../models/farm_feed_stock.dart';
 import '../models/formula.dart';
 import '../models/lot_headcount.dart';
 import '../models/treatment_reference.dart';
+import '../models/exit_reason.dart';
 import '../models/user.dart';
 import '../services/mongo_service.dart';
 import '../utils/daily_report_colors.dart';
@@ -58,6 +60,9 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
   late List<RoomConsumptionEntry> _consumption;
   late List<RoomHeadcount> _mortality;
   late SexCount _clinicMortality;
+  // Sorties de sujets du jour (ventes, réformes…) — motifs du référentiel admin.
+  late List<RoomExitEntry> _exits;
+  List<ExitReason> _exitReasons = [];
   late List<RoomProduction> _production;
   // Bâtiment en production ? Sinon l'étape 3 n'affiche que l'eau (défaut : non).
   bool _isProduction = false;
@@ -78,6 +83,7 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
   late bool _medicamentDone;
   late bool _vaccinDone;
   late List<StaffStatusEntry> _staffStatuses;
+  late List<VisitEntry> _visits;
   String? _observation;
 
   List<TreatmentReference> _references = [];
@@ -154,6 +160,7 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
         )
         .toList();
     _clinicMortality = _report.mortality.clinic;
+    _exits = List.of(_report.exits);
     _production = _report.startCounts
         .map(
           (r) => _report.production.firstWhere(
@@ -184,6 +191,7 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
       }
     }
     _staffStatuses = List.of(_report.staffStatuses);
+    _visits = List.of(_report.visits);
     _observation = _report.observation;
     _loadReferentials();
   }
@@ -202,8 +210,10 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final feedStock = await _mongoService.getFarmFeedStock(_report.farmName);
     final farm = await _mongoService.getFarmById(_report.farmId);
+    final exitReasons = await _mongoService.getExitReasons();
     if (!mounted) return;
     setState(() {
+      _exitReasons = exitReasons;
       _isProduction = farm?.isProduction ?? false;
       _references = refs;
       _formulas = formulas;
@@ -213,8 +223,10 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
       };
       for (final s in staff.where((s) => s.isActive)) {
         if (!_staffStatuses.any((e) => e.staffId == s.id)) {
+          // Absent par défaut : le rédacteur doit marquer explicitement qui est présent,
+          // jamais l'inverse (un oubli ne doit pas compter quelqu'un comme présent).
           _staffStatuses.add(
-            StaffStatusEntry(staffId: s.id!, name: s.name, status: 'present'),
+            StaffStatusEntry(staffId: s.id!, name: s.name, status: 'absent'),
           );
         }
       }
@@ -344,16 +356,50 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
                   visualDensity: VisualDensity.compact,
                   foregroundColor: Colors.red.shade800,
                 ),
-                onPressed: () => setState(() {
-                  for (final m in confirmable) {
-                    _confirmed.add(m.key!);
-                  }
-                  _zeroEpoch++;
-                }),
+                onPressed: () => _confirmZeros(step),
                 child: const Text('Confirmer ces champs à 0'),
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Confirme « 0 » pour tous les champs encore vides (confirmables) de l'étape.
+  void _confirmZeros(int step) {
+    final confirmable = _missingFields().where((m) => m.step == step && m.key != null);
+    setState(() {
+      for (final m in confirmable) {
+        _confirmed.add(m.key!);
+      }
+      _zeroEpoch++;
+    });
+  }
+
+  /// Même bouton qu'en tête d'étape, répété en bas : on arrive au bout de la saisie sans avoir
+  /// à remonter tout l'écran. Masqué quand il n'y a plus rien à confirmer.
+  Widget _confirmZerosBottom(int step) {
+    final count = _missingFields().where((m) => m.step == step && m.key != null).length;
+    if (count == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.red.shade800,
+            backgroundColor: Colors.red.shade50,
+            side: BorderSide(color: Colors.red.shade300),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: () => _confirmZeros(step),
+          icon: const Icon(Icons.done_all_rounded, size: 18),
+          label: Text(
+            'Confirmer ${count > 1 ? "ces $count champs" : "ce champ"} à 0',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
       ),
     );
   }
@@ -381,10 +427,12 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
       consumptionByRoom: step == 1 ? _consumption : null,
       mortalityByRoom: step == 1 ? _mortality : null,
       clinicMortality: step == 1 ? _clinicMortality : null,
+      exits: step == 1 ? _exits : null,
       production: step == 2 && _isProduction ? _production : null,
       waterLiters: step == 2 ? _waterLiters : null,
       treatments: step == 3 ? _treatments : null,
       staffStatuses: step == 3 ? _staffStatuses : null,
+      visits: step == 3 ? _visits : null,
       observation: step == 3 ? _observation : null,
     );
     if (!mounted) return false;
@@ -585,21 +633,21 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
                         padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [_stepBanner(1), _buildAlimentMortaliteStep()],
+                          children: [_stepBanner(1), _buildAlimentMortaliteStep(), _confirmZerosBottom(1)],
                         ),
                       ),
                       SingleChildScrollView(
                         padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [_stepBanner(2), _buildProductionEauStep()],
+                          children: [_stepBanner(2), _buildProductionEauStep(), _confirmZerosBottom(2)],
                         ),
                       ),
                       SingleChildScrollView(
                         padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [_stepBanner(3), _buildTraitementsPersonnelStep()],
+                          children: [_stepBanner(3), _buildTraitementsPersonnelStep(), _confirmZerosBottom(3)],
                         ),
                       ),
                     ],
@@ -692,10 +740,12 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
       consumptionByRoom: _consumption,
       mortalityByRoom: _mortality,
       clinicMortality: _clinicMortality,
+      exits: _exits,
       production: _production,
       waterLiters: _waterLiters,
       treatments: _treatments,
       staffStatuses: _staffStatuses,
+      visits: _visits,
       observation: _observation,
     );
     if (!mounted) return;
@@ -1073,16 +1123,206 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
             ],
           ),
           const Divider(),
-          _readonlyRow(
-            'Cumul · Taux femelles',
-            '${_report.mortality.cumulativeFemale} · ${_report.mortality.rateFemalePercent ?? "—"}%',
-          ),
-          _readonlyRow(
-            'Cumul · Taux mâles',
-            '${_report.mortality.cumulativeMale} · ${_report.mortality.rateMalePercent ?? "—"}%',
-          ),
+          Builder(builder: (_) {
+            final live = _liveMortality();
+            return Column(children: [
+              _readonlyRow(
+                'Cumul · Taux femelles',
+                '${live.cumulF} · ${live.rateF ?? "—"}%',
+              ),
+              _readonlyRow(
+                'Cumul · Taux mâles',
+                '${live.cumulM} · ${live.rateM ?? "—"}%',
+              ),
+            ]);
+          }),
         ]),
+        const SizedBox(height: 16),
+        _sectionTitle('Sorties de sujets (ventes, réformes…)'),
+        _buildExitsCard(),
       ],
+    );
+  }
+
+  // ---- Sorties de sujets ----
+
+  /// Motifs proposés pour une ligne : les motifs actifs, plus celui déjà choisi sur la ligne
+  /// s'il a été désactivé/supprimé depuis (sinon le menu ne pourrait plus l'afficher).
+  List<DropdownMenuItem<String>> _exitReasonItems(RoomExitEntry e) {
+    final items = <DropdownMenuItem<String>>[
+      for (final r in _exitReasons.where((r) => r.isActive))
+        DropdownMenuItem(value: r.id, child: Text(r.name, overflow: TextOverflow.ellipsis)),
+    ];
+    if (e.reasonId.isNotEmpty && !items.any((i) => i.value == e.reasonId)) {
+      items.add(DropdownMenuItem(value: e.reasonId, child: Text(e.reasonName, overflow: TextOverflow.ellipsis)));
+    }
+    return items;
+  }
+
+  /// Cumul par motif recalculé EN DIRECT : cumul sauvegardé − sorties du jour sauvegardées +
+  /// sorties du jour en cours de saisie (même principe que _liveMortality).
+  List<ExitCumulRow> _liveExitCumuls() {
+    final byId = <String, ExitCumulRow>{};
+    for (final r in _report.exitsCumulative) {
+      byId[r.reasonId] = r;
+    }
+    ExitCumulRow add(ExitCumulRow? base, String id, String name, int f, int m) => ExitCumulRow(
+      reasonId: id,
+      reasonName: name.isNotEmpty ? name : (base?.reasonName ?? ''),
+      femaleCount: (base?.femaleCount ?? 0) + f,
+      maleCount: (base?.maleCount ?? 0) + m,
+    );
+    for (final e in _report.exits) {
+      byId[e.reasonId] = add(byId[e.reasonId], e.reasonId, e.reasonName, -e.femaleCount, -e.maleCount);
+    }
+    for (final e in _exits.where((e) => e.reasonId.isNotEmpty)) {
+      byId[e.reasonId] = add(byId[e.reasonId], e.reasonId, e.reasonName, e.femaleCount, e.maleCount);
+    }
+    return byId.values.where((r) => r.femaleCount != 0 || r.maleCount != 0).toList();
+  }
+
+  Widget _buildExitsCard() {
+    final rooms = _report.startCounts.map((r) => r.roomName).toList();
+    final hasReasons = _exitReasons.any((r) => r.isActive);
+    final cumuls = _liveExitCumuls();
+    return _card([
+      if (_exits.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            hasReasons
+                ? 'Aucune sortie aujourd\'hui. Ajoutez une ligne en cas de vente, réforme…'
+                : _loadingRefs
+                    ? 'Chargement des motifs…'
+                    : 'Aucun motif de sortie configuré : l\'administrateur doit en créer (Paramètres → Motifs de sortie).',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
+          ),
+        ),
+      for (var i = 0; i < _exits.length; i++) ...[
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: rooms.contains(_exits[i].roomName) ? _exits[i].roomName : null,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Salle', isDense: true, border: OutlineInputBorder()),
+                items: [for (final r in rooms) DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis))],
+                onChanged: (v) => setState(() => _exits[i] = _exits[i].copyWith(roomName: v)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _exits[i].reasonId.isEmpty ? null : _exits[i].reasonId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'Motif',
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  filled: _exits[i].reasonId.isEmpty,
+                  fillColor: Colors.red.shade50,
+                ),
+                items: _exitReasonItems(_exits[i]),
+                onChanged: (v) {
+                  if (v == null) return;
+                  final name = _exitReasons.firstWhere(
+                    (r) => r.id == v,
+                    orElse: () => ExitReason(id: v, name: _exits[i].reasonName),
+                  ).name;
+                  setState(() => _exits[i] = _exits[i].copyWith(reasonId: v, reasonName: name));
+                },
+              ),
+            ),
+            IconButton(
+              tooltip: 'Retirer cette sortie',
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              onPressed: () => setState(() => _exits.removeAt(i)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: _stepperField(
+                label: 'Femelles',
+                value: _exits[i].femaleCount,
+                onChanged: (v) => setState(() => _exits[i] = _exits[i].copyWith(femaleCount: v)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _stepperField(
+                label: 'Mâles',
+                value: _exits[i].maleCount,
+                onChanged: (v) => setState(() => _exits[i] = _exits[i].copyWith(maleCount: v)),
+              ),
+            ),
+          ],
+        ),
+        const Divider(height: 20),
+      ],
+      if (hasReasons && rooms.isNotEmpty)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(
+              () => _exits.add(RoomExitEntry(roomName: rooms.first, reasonId: '', reasonName: '')),
+            ),
+            icon: const Icon(Icons.add, color: DailyReportColors.green700),
+            label: const Text('Ajouter une sortie', style: TextStyle(color: DailyReportColors.green700)),
+          ),
+        ),
+      if (cumuls.isNotEmpty) ...[
+        const Divider(),
+        for (final c in cumuls)
+          _readonlyRow('Cumul ${c.reasonName}', 'F ${c.femaleCount} · M ${c.maleCount}'),
+      ],
+    ]);
+  }
+
+  // ---- Indicateurs recalculés EN DIRECT pendant la saisie ----
+  // Mêmes formules que le serveur (routers/daily_reports.py, _compute_production_metrics et
+  // bloc mortalité) : _report ne porte que ce qui a été sauvegardé au dernier changement
+  // d'étape, on en retire la part « du jour » sauvegardée pour retrouver la base de la veille,
+  // puis on y ajoute ce qui est en cours de saisie.
+  double _round2(double v) => (v * 100).roundToDouble() / 100;
+
+  ({int total, double tp, double? ecart, double de, int cumulPo}) _liveProduction(int i) {
+    final p = _production[i];
+    final total = p.oac + p.po + p.dj + p.cas + p.sal;
+    final startIdx = _report.startCounts.indexWhere((r) => r.roomName == p.roomName);
+    final startFemale = startIdx == -1 ? 0 : _report.startCounts[startIdx].femaleCount;
+    // TP = tous les œufs / femelles de la salle en début de journée.
+    final tp = startFemale > 0 ? _round2(total / startFemale * 100) : 0.0;
+    // %DE = déclassés (PO + DJ + CAS + SAL) / total des œufs.
+    final de = total > 0 ? _round2((p.po + p.dj + p.cas + p.sal) / total * 100) : 0.0;
+    final savedIdx = _report.production.indexWhere((r) => r.roomName == p.roomName);
+    final saved = savedIdx == -1 ? null : _report.production[savedIdx];
+    // TP de la veille = TP sauvegardé − écart sauvegardé (null le premier jour du lot).
+    final ecart = saved?.ecartPercent == null
+        ? null
+        : _round2(tp - _round2(saved!.tpPercent - saved.ecartPercent!));
+    final cumulPo = (saved == null ? 0 : saved.cumulativePo - saved.po) + p.po;
+    return (total: total, tp: tp, ecart: ecart, de: de, cumulPo: cumulPo);
+  }
+
+  ({int cumulF, int cumulM, double? rateF, double? rateM}) _liveMortality() {
+    final m = _report.mortality;
+    final liveF = _mortality.fold<int>(0, (a, r) => a + r.femaleCount) + _clinicMortality.femaleCount;
+    final liveM = _mortality.fold<int>(0, (a, r) => a + r.maleCount) + _clinicMortality.maleCount;
+    final cumulF = m.cumulativeFemale - m.totalFemale + liveF;
+    final cumulM = m.cumulativeMale - m.totalMale + liveM;
+    double? rate(int cumul, int? initial, double? fallback) {
+      if (initial == null) return fallback; // rapport pas encore recalculé par le serveur
+      return initial > 0 ? _round2(cumul / initial * 100) : null;
+    }
+
+    return (
+      cumulF: cumulF,
+      cumulM: cumulM,
+      rateF: rate(cumulF, m.initialTotalFemale, m.rateFemalePercent),
+      rateM: rate(cumulM, m.initialTotalMale, m.rateMalePercent),
     );
   }
 
@@ -1158,15 +1398,19 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
               ],
             ),
             const Divider(),
-            _readonlyRow(
-              'Total · TP · Écart',
-              '${_report.production[i].oac + _report.production[i].po + _report.production[i].dj + _report.production[i].cas + _report.production[i].sal} · ${_report.production[i].tpPercent}% · '
-                  '${_report.production[i].ecartPercent ?? "—"}',
-            ),
-            _readonlyRow(
-              '%DE · Cumul PO',
-              '${_report.production[i].dePercent}% · ${_report.production[i].cumulativePo}',
-            ),
+            Builder(builder: (_) {
+              final live = _liveProduction(i);
+              return Column(children: [
+                _readonlyRow(
+                  'Total · TP · Écart',
+                  '${live.total} · ${live.tp}% · ${live.ecart != null ? "${live.ecart}%" : "—"}',
+                ),
+                _readonlyRow(
+                  '%DE · Cumul PO',
+                  '${live.de}% · ${live.cumulPo}',
+                ),
+              ]);
+            }),
           ]),
           const SizedBox(height: 16),
         ],
@@ -1192,7 +1436,142 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
         const SizedBox(height: 16),
         _personnelSection(),
         const SizedBox(height: 16),
+        _visitsSection(),
+        const SizedBox(height: 16),
         _observationSection(),
+      ],
+    );
+  }
+
+  // ---- Visites (registre de biosécurité) ----
+
+  Future<void> _editVisit({int? index}) async {
+    final existing = index != null ? _visits[index] : null;
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final orgCtrl = TextEditingController(text: existing?.organization ?? '');
+    final purposeCtrl = TextEditingController(text: existing?.purpose ?? '');
+    String? time = existing?.time;
+    String? error;
+
+    final result = await showDialog<VisitEntry>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Nouvelle visite' : 'Modifier la visite'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: existing == null,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(labelText: 'Nom du visiteur *', errorText: error),
+                ),
+                TextField(
+                  controller: orgCtrl,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Qualité / structure (ex. Vétérinaire)'),
+                ),
+                TextField(
+                  controller: purposeCtrl,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Motif de la visite'),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.schedule_rounded, size: 18),
+                    label: Text(time == null ? "Heure d'arrivée" : 'Arrivée à $time'),
+                    onPressed: () async {
+                      final parts = time?.split(':');
+                      final picked = await showTimePicker(
+                        context: ctx,
+                        initialTime: parts != null && parts.length == 2
+                            ? TimeOfDay(hour: int.tryParse(parts[0]) ?? 8, minute: int.tryParse(parts[1]) ?? 0)
+                            : TimeOfDay.now(),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => time =
+                            '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}');
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: DailyReportColors.green700,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty) {
+                  setDialogState(() => error = 'Le nom est obligatoire');
+                  return;
+                }
+                String? clean(String s) => s.trim().isEmpty ? null : s.trim();
+                Navigator.pop(
+                  ctx,
+                  VisitEntry(
+                    name: nameCtrl.text.trim(),
+                    organization: clean(orgCtrl.text),
+                    purpose: clean(purposeCtrl.text),
+                    time: time,
+                  ),
+                );
+              },
+              child: const Text('Valider'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      if (index != null) {
+        _visits[index] = result;
+      } else {
+        _visits.add(result);
+      }
+    });
+  }
+
+  Widget _visitsSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle('Visites'),
+        _card([
+          if (_visits.isEmpty)
+            Text('Aucune visite aujourd\'hui.', style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5)),
+          for (var i = 0; i < _visits.length; i++)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.person_pin_circle_outlined, color: DailyReportColors.blue600),
+              title: Text(_visits[i].name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: _visits[i].details.isEmpty ? null : Text(_visits[i].details),
+              onTap: () => _editVisit(index: i),
+              trailing: IconButton(
+                tooltip: 'Retirer cette visite',
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                onPressed: () => setState(() => _visits.removeAt(i)),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _editVisit(),
+              icon: const Icon(Icons.add, color: DailyReportColors.green700),
+              label: const Text('Ajouter une visite', style: TextStyle(color: DailyReportColors.green700)),
+            ),
+          ),
+        ]),
       ],
     );
   }
@@ -1273,13 +1652,18 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
               spacing: 6,
               children: kStaffStatuses.map((s) {
                 final selected = _staffStatuses[i].status == s;
+                // Même couleur que dans le récapitulatif (vert = présent, rouge = absent…).
+                final color = kStaffStatusColors[s] ?? DailyReportColors.green600;
                 return ChoiceChip(
                   label: Text(kStaffStatusLabels[s]!),
                   selected: selected,
-                  selectedColor: DailyReportColors.green600,
+                  selectedColor: color,
+                  checkmarkColor: Colors.white,
+                  side: BorderSide(color: selected ? color : color.withValues(alpha: 0.35)),
                   labelStyle: TextStyle(
-                    color: selected ? Colors.white : Colors.black87,
+                    color: selected ? Colors.white : color,
                     fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                   ),
                   onSelected: (_) => setState(
                     () => _staffStatuses[i] = _staffStatuses[i].copyWith(
@@ -1789,25 +2173,23 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
                 ),
                 onPressed: value > 0 ? () => emit(value - 1) : null,
               ),
-              // Toucher le chiffre = confirmer « 0 » sans avoir à faire +/−.
-              GestureDetector(
-                onTap: fieldKey != null && value == 0
-                    ? () => setState(() => _confirmed.add(fieldKey))
-                    : null,
-                child: SizedBox(
-                  width: 30,
-                  child: Text(
-                    missing ? '–' : '$value',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: missing
-                          ? Colors.red.shade700
-                          : active
-                              ? DailyReportColors.yellow600
-                              : DailyReportColors.green900,
-                    ),
-                  ),
+              // Saisie directe au clavier numérique (chiffres uniquement, jamais négatif).
+              // Toucher le champ confirme aussi « 0 » sans avoir à faire +/−.
+              // Flexible : en demi-largeur sur petit écran, le champ rétrécit au lieu de
+              // faire déborder la ligne −/champ/+.
+              Flexible(
+                child: _CountInput(
+                  value: value,
+                  missing: missing,
+                  color: missing
+                      ? Colors.red.shade700
+                      : active
+                          ? DailyReportColors.yellow600
+                          : DailyReportColors.green900,
+                  onTap: fieldKey != null && value == 0
+                      ? () => setState(() => _confirmed.add(fieldKey))
+                      : null,
+                  onChanged: emit,
                 ),
               ),
               IconButton(
@@ -1823,6 +2205,105 @@ class _DailyReportFormScreenState extends State<DailyReportFormScreen> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Chiffre central du compteur (mortalités) éditable au clavier numérique. Reste synchronisé
+/// avec les boutons +/− : la valeur externe n'écrase le texte que si le champ n'est pas en
+/// cours d'édition, pour ne pas perturber la frappe (ex. champ vidé avant de retaper).
+class _CountInput extends StatefulWidget {
+  final int value;
+  final bool missing;
+  final Color color;
+  final VoidCallback? onTap;
+  final ValueChanged<int> onChanged;
+
+  const _CountInput({
+    required this.value,
+    required this.missing,
+    required this.color,
+    required this.onChanged,
+    this.onTap,
+  });
+
+  @override
+  State<_CountInput> createState() => _CountInputState();
+}
+
+class _CountInputState extends State<_CountInput> {
+  late final TextEditingController _controller;
+  final FocusNode _focus = FocusNode();
+
+  String get _display => widget.missing ? '' : '${widget.value}';
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: _display);
+    _focus.addListener(() {
+      if (_focus.hasFocus) {
+        // Tout sélectionner : taper « 5 » remplace le « 0 » au lieu de donner « 05 ».
+        _controller.selection = TextSelection(baseOffset: 0, extentOffset: _controller.text.length);
+      } else {
+        _controller.text = _display;
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _CountInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && _controller.text != _display) {
+      _controller.text = _display;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 52),
+        child: TextField(
+          controller: _controller,
+          focusNode: _focus,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(5),
+          ],
+          textAlign: TextAlign.center,
+          textInputAction: TextInputAction.done,
+          style: TextStyle(fontWeight: FontWeight.w800, color: widget.color),
+          decoration: InputDecoration(
+            isDense: true,
+            // Fond blanc + bordure : la zone de saisie se distingue du fond coloré du compteur.
+            filled: true,
+            fillColor: Colors.white,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: Colors.grey.shade400),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: DailyReportColors.green700, width: 2),
+            ),
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            hintText: '–',
+            hintStyle: TextStyle(fontWeight: FontWeight.w800, color: widget.color),
+          ),
+          onTap: widget.onTap,
+          onChanged: (v) => widget.onChanged(int.tryParse(v) ?? 0),
+        ),
       ),
     );
   }

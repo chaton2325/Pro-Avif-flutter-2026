@@ -244,10 +244,13 @@ class DailyReportPdfService {
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         _headcountTable(r, totalStartF, totalStartM, totalEndF, totalEndM),
-                        if (r.transfers.isNotEmpty) ...[
+                        if (r.transfers.isNotEmpty || r.exits.isNotEmpty) ...[
                           pw.SizedBox(height: 2),
                           pw.Text(
-                            'Transfert de sujets ce jour (voir détail) : effectifs restants mis à jour.',
+                            '${[
+                              if (r.transfers.isNotEmpty) 'Transfert',
+                              if (r.exits.isNotEmpty) 'Sortie',
+                            ].join(' et ')} de sujets ce jour (voir détail) : effectifs restants mis à jour.',
                             style: pw.TextStyle(fontSize: 7, color: _blue, fontStyle: pw.FontStyle.italic),
                           ),
                         ],
@@ -256,6 +259,12 @@ class DailyReportPdfService {
                   ),
                   pw.SizedBox(height: 4),
                   _card('MORTALITÉ', _red, _mortalityBlock(r)),
+                  // Sous la mortalité, dans la colonne gauche : à côté du bloc ALIMENT (souvent
+                  // plus haut), cet espace est d'ordinaire vide — la page n'en est pas rallongée.
+                  if (r.exits.isNotEmpty || r.exitsCumulative.isNotEmpty) ...[
+                    pw.SizedBox(height: 4),
+                    _card('SORTIES DE SUJETS (VENTES, RÉFORMES...)', _blue, _exitsBlock(r)),
+                  ],
                 ],
               ),
             ),
@@ -294,10 +303,8 @@ class DailyReportPdfService {
         ],
 
         // ---- Transferts / traitements (gauche) | personnel / observation (droite)
-        if (r.transfers.isNotEmpty ||
-            r.treatments.isNotEmpty ||
-            r.staffStatuses.isNotEmpty ||
-            (r.observation != null && r.observation!.trim().isNotEmpty)) ...[
+        // Toujours présent : la carte VISITES s'affiche même vide (« aucune visite »).
+        ...[
           pw.SizedBox(height: 4),
           pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -359,6 +366,25 @@ class DailyReportPdfService {
                       _card('PERSONNEL', _green700, _staffBlock(r)),
                       pw.SizedBox(height: 4),
                     ],
+                    // Registre des visites : toujours affiché, « Aucune visite » si vide.
+                    _card(
+                      'VISITES',
+                      _blue,
+                      r.visits.isEmpty
+                          ? pw.Text('Aucune visite ce jour.', style: const pw.TextStyle(fontSize: 8, color: _muted))
+                          : _table(
+                              header: const ['Visiteur', 'Qualité', 'Motif', 'Heure'],
+                              rows: [
+                                for (final v in r.visits)
+                                  [v.name, v.organization ?? '-', v.purpose ?? '-', v.time ?? '-'],
+                              ],
+                              columnTints: const [null, null, null, null],
+                              columnInk: const [_ink, _ink, _ink, _ink],
+                              headerColor: _blue,
+                              fontSize: 7.5,
+                            ),
+                    ),
+                    pw.SizedBox(height: 4),
                     if (r.observation != null && r.observation!.trim().isNotEmpty)
                       _card(
                         'OBSERVATION',
@@ -394,6 +420,23 @@ class DailyReportPdfService {
   }
 
   // ---------------------------------------------------------------- blocs
+
+  /// Sorties du jour (une ligne par motif et salle) + cumul du lot par motif, en un seul
+  /// tableau compact : Motif | Salle | Jour F | Jour M — puis les lignes « Cumul ».
+  static pw.Widget _exitsBlock(FarmDailyReport r) {
+    return _table(
+      header: const ['Motif', 'Salle', 'Femelles', 'Mâles'],
+      rows: [
+        for (final e in r.exits) [e.reasonName, e.roomName, '${e.femaleCount}', '${e.maleCount}'],
+        if (r.exits.isEmpty) const ['Aucune sortie ce jour', '', '-', '-'],
+        for (final c in r.exitsCumulative) ['Cumul ${c.reasonName}', 'lot', '${c.femaleCount}', '${c.maleCount}'],
+      ],
+      columnTints: const [null, null, _femaleBg, _maleBg],
+      columnInk: const [_ink, _ink, _female, _male],
+      headerColor: _blue,
+      fontSize: 7.5,
+    );
+  }
 
   static pw.Widget _headcountTable(FarmDailyReport r, int sF, int sM, int eF, int eM) {
     final rows = <List<String>>[
@@ -486,8 +529,9 @@ class DailyReportPdfService {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        // Réception d'aliment du jour (uniquement s'il y en a eu ce jour-là).
-        if (hasReception) ...[
+        // Réception d'aliment du jour : TOUJOURS affichée (« aucune » si rien n'a été reçu),
+        // pour que le PDF dise explicitement qu'il n'y a pas eu de livraison ce jour-là.
+        ...[
           pw.Container(
             width: double.infinity,
             padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -504,10 +548,12 @@ class DailyReportPdfService {
                     style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: _green700),
                   ),
                   pw.TextSpan(
-                    text: [
-                      for (final e in received.entries) '${e.key} ${_n(e.value)} kg',
-                      'Total ${_n(a.receivedTotalKg)} kg',
-                    ].join('  |  '),
+                    text: hasReception
+                        ? [
+                            for (final e in received.entries) '${e.key} ${_n(e.value)} kg',
+                            'Total ${_n(a.receivedTotalKg)} kg',
+                          ].join('  |  ')
+                        : 'aucune',
                     style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: _ink),
                   ),
                 ],

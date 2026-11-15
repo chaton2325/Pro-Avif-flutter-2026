@@ -43,3 +43,16 @@ class DailyReportColors {
     Color(0xFF475569), // ardoise
   ];
 }
+
+/// Une couleur par statut du personnel (jamais deux fois la même) — partagée par le
+/// formulaire (puce sélectionnée) et le récapitulatif rédacteur/validateur, pour que
+/// « Présent » soit toujours vert et « Absent » toujours rouge, partout.
+const Map<String, Color> kStaffStatusColors = {
+  'present': DailyReportColors.green700,
+  'affecte': Colors.teal,
+  'repos': DailyReportColors.blue600,
+  'permission': DailyReportColors.purple600,
+  'absent': Colors.red,
+  'malade': Colors.deepOrange,
+  'sanctionne': Color(0xFF7A0000),
+};

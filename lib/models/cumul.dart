@@ -1,5 +1,6 @@
 import '../utils/cameroon_time.dart';
 import 'lot_headcount.dart' show RoomHeadcount;
+import 'farm_daily_report.dart' show ExitCumulRow;
 
 /// Cumul ŒUFS : compteur manuel géré UNIQUEMENT par l'admin, totalement indépendant du stock
 /// actuel — une ferme peut avoir un stock d'OAC de 10 en salle 1 et un cumul de 100 sur cette
@@ -245,6 +246,36 @@ class LotMortalityCumul {
       lotNumber: map['lotNumber'] as String? ?? '',
       rooms: (map['rooms'] as List<dynamic>? ?? [])
           .map((r) => RoomHeadcount.fromMap(r as Map<String, dynamic>))
+          .toList(),
+      updatedAt: parseCameroonTime(map['updatedAt']?.toString()),
+    );
+  }
+}
+
+/// Valeur de DÉPART du cumul des sorties de sujets (ventes…), par motif et par sexe, pour un
+/// lot d'une ferme — même principe que LotMortalityCumul.
+class LotExitCumul {
+  final String? id;
+  final String farmName;
+  final String lotNumber;
+  final List<ExitCumulRow> reasons;
+  final DateTime? updatedAt;
+
+  LotExitCumul({
+    this.id,
+    required this.farmName,
+    required this.lotNumber,
+    this.reasons = const [],
+    this.updatedAt,
+  });
+
+  factory LotExitCumul.fromMap(Map<String, dynamic> map) {
+    return LotExitCumul(
+      id: map['_id'] as String?,
+      farmName: map['farmName'] as String? ?? '',
+      lotNumber: map['lotNumber'] as String? ?? '',
+      reasons: (map['reasons'] as List<dynamic>? ?? [])
+          .map((r) => ExitCumulRow.fromMap(r as Map<String, dynamic>))
           .toList(),
       updatedAt: parseCameroonTime(map['updatedAt']?.toString()),
     );
