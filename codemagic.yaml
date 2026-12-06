@@ -1,0 +1,156 @@
+# Codemagic CI/CD — compilation iOS de Pro Avif sans Mac.
+#
+# Aucun workflow ne se déclenche tout seul (pas de section « triggering ») : chaque build
+# est lancé à la main depuis Codemagic. Rien n'est publié chez Apple sauf dans le workflow
+# « ios-testflight », lancé volontairement.
+#
+# À créer dans Codemagic (Teams > Global variables and secrets ou App > Environment variables),
+# groupe « appstore_credentials », toutes en « Secure » :
+#   APP_STORE_CONNECT_ISSUER_ID       Issuer ID de la clé API App Store Connect
+#   APP_STORE_CONNECT_KEY_IDENTIFIER  Key ID de la clé API
+#   APP_STORE_CONNECT_PRIVATE_KEY     contenu complet du fichier AuthKey_XXXX.p8
+#   CERTIFICATE_PRIVATE_KEY           clé privée RSA 2048 (PEM) du certificat de distribution
+# Groupe « app_config » :
+#   API_BASE_URL                      adresse du serveur, ex. https://proavif.mirhosty.com
+#   APP_STORE_APPLE_ID                (facultatif) Apple ID numérique de l'app dans App Store Connect
+
+definitions:
+  environment: &ios_env
+    flutter: 3.38.3          # même version que le poste de développement
+    xcode: latest
+    cocoapods: default
+    groups:
+      - appstore_credentials
+      - app_config
+    vars:
+      BUNDLE_ID: "com.proavif.proAvif"
+      XCODE_WORKSPACE: "ios/Runner.xcworkspace"
+
+  scripts:
+    - &check_config
+      name: Vérifier la configuration
+      script: |
+        #!/usr/bin/env bash
+        set -e
+        missing=""
+        for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY API_BASE_URL; do
+          if [ -z "${!v}" ]; then missing="$missing $v"; fi
+        done
+        if [ -n "$missing" ]; then
+          echo "Variables manquantes dans Codemagic :$missing"
+          exit 1
+        fi
+        echo "Serveur utilisé par l'app : $API_BASE_URL"
+    - &signing
+      name: Signature iOS (certificat et profil via App Store Connect API)
+      script: |
+        set -e
+        keychain initialize
+        # Récupère le certificat de distribution et le profil App Store ; les crée s'ils
+        # n'existent pas encore (l'identifiant de l'app doit être enregistré chez Apple).
+        app-store-connect fetch-signing-files "$BUNDLE_ID" \
+          --type IOS_APP_STORE \
+          --certificate-key=@env:CERTIFICATE_PRIVATE_KEY \
+          --create
+        keychain add-certificates
+        xcode-project use-profiles
+    - &pub_get
+      name: Dépendances Flutter
+      script: |
+        flutter --version
+        flutter pub get
+    - &pods
+      name: CocoaPods
+      script: |
+        cd ios
+        pod install --repo-update
+    - &build_number
+      name: Numéro de build
+      script: |
+        set -e
+        # TestFlight refuse deux builds avec le même numéro : dernier numéro + 1 si l'Apple ID
+        # de l'app est connu, sinon le compteur de builds Codemagic.
+        if [ -n "$APP_STORE_APPLE_ID" ]; then
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          NEXT=$((LATEST + 1))
+        else
+          NEXT=$PROJECT_BUILD_NUMBER
+        fi
+        echo "BUILD_NUMBER=$NEXT" >> $CM_ENV
+        echo "Numéro de build : $NEXT"
+    - &build_ipa
+      name: Compiler l'IPA (Release)
+      script: |
+        set -e
+        flutter build ipa --release \
+          --build-number=$BUILD_NUMBER \
+          --dart-define=API_BASE_URL=$API_BASE_URL \
+          --export-options-plist=/Users/builder/export_options.plist
+
+  artifacts: &ios_artifacts
+    - build/ios/ipa/*.ipa
+    - /tmp/xcodebuild_logs/*.log
+    - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    - flutter_drive.log
+
+workflows:
+  # 1) Vérification de compilation SANS compte Apple : aucun identifiant requis, pas d'IPA
+  #    installable (non signé). Utile pour un tout premier essai.
+  ios-compile-check:
+    name: iOS — vérification de compilation (non signé)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: 3.38.3
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - *pub_get
+      - *pods
+      - name: Compiler sans signature
+        script: |
+          flutter build ios --release --no-codesign \
+            --dart-define=API_BASE_URL=${API_BASE_URL:-https://proavif.mirhosty.com}
+    artifacts:
+      - build/ios/iphoneos/*.app
+      - /tmp/xcodebuild_logs/*.log
+
+  # 2) IPA signé, téléchargeable, SANS aucune publication.
+  ios-build:
+    name: iOS — IPA (sans publication)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment: *ios_env
+    scripts:
+      - *check_config
+      - *signing
+      - *pub_get
+      - *pods
+      - *build_number
+      - *build_ipa
+    artifacts: *ios_artifacts
+
+  # 3) IPA signé puis envoyé sur App Store Connect (TestFlight, testeurs internes).
+  ios-testflight:
+    name: iOS — TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment: *ios_env
+    scripts:
+      - *check_config
+      - *signing
+      - *pub_get
+      - *pods
+      - *build_number
+      - *build_ipa
+    artifacts: *ios_artifacts
+    publishing:
+      app_store_connect:
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        # Envoi vers App Store Connect = disponible pour les testeurs INTERNES TestFlight.
+        # Passer à true pour soumettre aussi à la revue bêta (testeurs externes).
+        submit_to_testflight: false
+        # La soumission à l'App Store reste manuelle (depuis App Store Connect).
+        submit_to_app_store: false

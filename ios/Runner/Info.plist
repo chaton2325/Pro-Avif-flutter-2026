@@ -49,5 +49,15 @@
 	<string>Prendre la photo d'un article du stock pour le reconnaître à chaque réception.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choisir la photo d'un article du stock dans la galerie.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Se connecter au serveur Pro Avif installé sur le réseau local de la ferme.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- HTTP autorisé uniquement vers le réseau local (serveur de test) ; tout le reste en HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

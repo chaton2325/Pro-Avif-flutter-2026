@@ -65,7 +65,9 @@ class LicenseBlockedException implements Exception {
 //Base en production : "https://proavif.mirhosty.com"
 class MongoService {
   static final MongoService _instance = MongoService._internal();
-  final String baseUrl = "http://192.168.1.187:8010";
+  /// Adresse du serveur. Par défaut le serveur local ; pour une compilation de diffusion
+  /// (Codemagic, TestFlight) : flutter build ipa --dart-define=API_BASE_URL=https://...
+  final String baseUrl = const String.fromEnvironment('API_BASE_URL', defaultValue: "http://192.168.1.187:8010");
   User? currentUser;
   String? connectionError;
   bool _isConnected = false;
