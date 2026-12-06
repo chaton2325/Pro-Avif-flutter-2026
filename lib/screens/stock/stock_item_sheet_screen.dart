@@ -340,6 +340,7 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
     final (label, color) = switch (m.type) {
       'entree' => ('Entrée$lot', StockColors.ok),
       'sortie' => ('Livr. ${m.farmName ?? m.fromLocationName ?? ''}', StockColors.warn),
+      'retour' => ('↩ Retour$lot', StockColors.ok),
       'deplacement' => ('⇄ ${m.fromLocationName ?? '?'} → ${m.toLocationName ?? '?'}', StockColors.tealDark),
       _ => ('Correction$lot', StockColors.muted),
     };

@@ -26,7 +26,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
 
   List<StockCategory>? _categories;
   List<StockUnit> _units = [];
-  List<StockSupplier> _suppliers = [];
+  List<StockDriver> _drivers = [];
   List<StockLocation> _locations = [];
   List<StockItem> _items = [];
   String? _error;
@@ -57,7 +57,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
         _api.locations(includeInactive: true),
         _api.items(includeInactive: true),
         _api.units(includeInactive: true),
-        _api.suppliers(includeInactive: true),
+        _api.drivers(includeInactive: true),
       ]);
       if (!mounted) return;
       setState(() {
@@ -65,7 +65,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
         _locations = r[1] as List<StockLocation>;
         _items = r[2] as List<StockItem>;
         _units = r[3] as List<StockUnit>;
-        _suppliers = r[4] as List<StockSupplier>;
+        _drivers = r[4] as List<StockDriver>;
         _error = null;
       });
     } catch (e) {
@@ -136,10 +136,10 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
     }
   }
 
-  Future<void> _openSupplier([StockSupplier? s]) async {
-    final saved = await showStockSupplierSheet(context, supplier: s);
+  Future<void> _openDriver([StockDriver? d]) async {
+    final saved = await showStockDriverSheet(context, driver: d);
     if (saved != null && mounted) {
-      stockSnack(context, s == null ? 'Fournisseur créé' : 'Fournisseur modifié', ok: true);
+      stockSnack(context, d == null ? 'Chauffeur créé' : 'Chauffeur modifié', ok: true);
       _load();
     }
   }
@@ -180,8 +180,8 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
     final fab = switch (_tabs.index) {
       0 => ('Nouvelle catégorie', () => _openCategory()),
       1 => ('Nouvelle unité', () => _openUnit()),
-      2 => ('Nouveau fournisseur', () => _openSupplier()),
-      3 => ('Nouveau lieu / frigo', () => _openLocation()),
+      2 => ('Nouveau lieu / frigo', () => _openLocation()),
+      3 => ('Nouveau chauffeur', () => _openDriver()),
       _ => ('Nouvel article', () => _openItem()),
     };
     return Scaffold(
@@ -214,8 +214,8 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
           tabs: const [
             Tab(text: 'Catégories'),
             Tab(text: 'Unités'),
-            Tab(text: 'Fournisseurs'),
             Tab(text: 'Lieux'),
+            Tab(text: 'Chauffeurs'),
             Tab(text: 'Articles'),
           ],
         ),
@@ -235,7 +235,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
           ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
           : TabBarView(
               controller: _tabs,
-              children: [_categoriesTab(), _unitsTab(), _suppliersTab(), _locationsTab(), _itemsTab()],
+              children: [_categoriesTab(), _unitsTab(), _locationsTab(), _driversTab(), _itemsTab()],
             ),
     );
   }
@@ -422,34 +422,34 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
     );
   }
 
-  // --- Onglet Fournisseurs -------------------------------------------------------------------
-  Widget _suppliersTab() {
-    final sups = _suppliers.where((s) => _showInactive || s.isActive).toList();
+  // --- Onglet Chauffeurs ---------------------------------------------------------------------
+  Widget _driversTab() {
+    final drivers = _drivers.where((d) => _showInactive || d.isActive).toList();
     return _list(
       [
-        for (final s in sups)
+        for (final d in drivers)
           _card(
             leading: _emoji('🚚'),
-            title: s.name,
+            title: d.name,
             subtitle: [
-              if (s.phone != null) s.phone!,
-              '${s.receptionsCount} réception${s.receptionsCount > 1 ? 's' : ''}',
+              if (d.phone != null) d.phone!,
+              '${d.deliveriesCount} livraison${d.deliveriesCount > 1 ? 's' : ''}',
             ].join(' · '),
-            active: s.isActive,
-            onTap: () => _openSupplier(s),
+            active: d.isActive,
+            onTap: () => _openDriver(d),
             onToggle: () => _toggle(
-              what: 'le fournisseur « ${s.name} »',
-              active: !s.isActive,
-              call: () => _api.setSupplierActive(s.id, !s.isActive),
+              what: 'le chauffeur « ${d.name} »',
+              active: !d.isActive,
+              call: () => _api.setDriverActive(d.id, !d.isActive),
             ),
           ),
       ],
-      empty: 'Aucun fournisseur.\nAjoutez-les ici ou directement depuis une réception.',
+      empty: 'Aucun chauffeur.\nAjoutez-les ici ou directement depuis une livraison.',
       header: const Padding(
         padding: EdgeInsets.only(bottom: 10),
         child: Text(
-          "Le fournisseur reste facultatif sur une réception (don, autre site…). Renommer un fournisseur le "
-          "renomme sur ses réceptions ; désactivé, il n'est plus proposé.",
+          "Le chauffeur est noté sur chaque livraison aux bâtiments. Renommer un chauffeur le renomme sur "
+          "ses livraisons ; désactivé, il n'est plus proposé.",
           style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
         ),
       ),
@@ -796,30 +796,30 @@ class _UnitSheetState extends State<_UnitSheet> {
   );
 }
 
-/// Création / modification d'un fournisseur (aussi utilisée depuis une réception). Renvoie
-/// le fournisseur enregistré, ou null si annulé.
-Future<StockSupplier?> showStockSupplierSheet(BuildContext context, {StockSupplier? supplier}) =>
-    showModalBottomSheet<StockSupplier>(
+/// Création / modification d'un chauffeur (aussi utilisée depuis une livraison). Renvoie le
+/// chauffeur enregistré, ou null si annulé.
+Future<StockDriver?> showStockDriverSheet(BuildContext context, {StockDriver? driver}) =>
+    showModalBottomSheet<StockDriver>(
       context: context,
       isScrollControlled: true,
       backgroundColor: StockColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => _SupplierSheet(supplier: supplier),
+      builder: (_) => _DriverSheet(driver: driver),
     );
 
-class _SupplierSheet extends StatefulWidget {
-  final StockSupplier? supplier;
+class _DriverSheet extends StatefulWidget {
+  final StockDriver? driver;
 
-  const _SupplierSheet({this.supplier});
+  const _DriverSheet({this.driver});
 
   @override
-  State<_SupplierSheet> createState() => _SupplierSheetState();
+  State<_DriverSheet> createState() => _DriverSheetState();
 }
 
-class _SupplierSheetState extends State<_SupplierSheet> {
-  late final _name = TextEditingController(text: widget.supplier?.name ?? '');
-  late final _phone = TextEditingController(text: widget.supplier?.phone ?? '');
-  late final _note = TextEditingController(text: widget.supplier?.note ?? '');
+class _DriverSheetState extends State<_DriverSheet> {
+  late final _name = TextEditingController(text: widget.driver?.name ?? '');
+  late final _phone = TextEditingController(text: widget.driver?.phone ?? '');
+  late final _note = TextEditingController(text: widget.driver?.note ?? '');
   String? _error;
 
   @override
@@ -839,8 +839,8 @@ class _SupplierSheetState extends State<_SupplierSheet> {
     try {
       final saved = await runBlocking(
         context,
-        () => StockService.instance.saveSupplier(
-          id: widget.supplier?.id,
+        () => StockService.instance.saveDriver(
+          id: widget.driver?.id,
           name: _name.text.trim(),
           phone: clean(_phone),
           note: clean(_note),
@@ -861,15 +861,15 @@ class _SupplierSheetState extends State<_SupplierSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            widget.supplier == null ? 'Nouveau fournisseur' : 'Modifier le fournisseur',
+            widget.driver == null ? 'Nouveau chauffeur' : 'Modifier le chauffeur',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 14),
           TextField(
             controller: _name,
-            autofocus: widget.supplier == null,
+            autofocus: widget.driver == null,
             textCapitalization: TextCapitalization.words,
-            decoration: stockInput('Nom', hint: 'ex. VétoPharma'),
+            decoration: stockInput('Nom', hint: 'ex. Jean-Paul K.'),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -891,7 +891,7 @@ class _SupplierSheetState extends State<_SupplierSheet> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: _save,
-            child: Text(widget.supplier == null ? 'Ajouter le fournisseur' : 'Enregistrer'),
+            child: Text(widget.driver == null ? 'Ajouter le chauffeur' : 'Enregistrer'),
           ),
         ],
       ),

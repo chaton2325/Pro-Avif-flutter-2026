@@ -90,20 +90,84 @@ class StockService {
 
   Future<void> setUnitActive(String id, bool active) => _patch('/units/$id/active', {'active': '$active'});
 
-  // --- Fournisseurs --------------------------------------------------------------------
-  Future<List<StockSupplier>> suppliers({bool includeInactive = false}) async => _list(
-    await _get('/suppliers', {if (includeInactive) 'includeInactive': 'true'}),
-  ).map(StockSupplier.fromMap).toList();
+  // --- Chauffeurs ---------------------------------------------------------------------
+  Future<List<StockDriver>> drivers({bool includeInactive = false}) async =>
+      _list(await _get('/drivers', {if (includeInactive) 'includeInactive': 'true'})).map(StockDriver.fromMap).toList();
 
-  /// Crée (id null) ou modifie un fournisseur ; renvoie la fiche (pour la choisir aussitôt).
-  Future<StockSupplier> saveSupplier({String? id, required String name, String? phone, String? note}) async {
+  /// Crée (id null) ou modifie un chauffeur ; renvoie la fiche (pour le choisir aussitôt).
+  Future<StockDriver> saveDriver({String? id, required String name, String? phone, String? note}) async {
     final body = {'name': name, 'phone': phone, 'note': note};
-    return StockSupplier.fromMap(
-      Map<String, dynamic>.from(id == null ? await _post('/suppliers', body) : await _put('/suppliers/$id', body)),
+    return StockDriver.fromMap(
+      Map<String, dynamic>.from(id == null ? await _post('/drivers', body) : await _put('/drivers/$id', body)),
     );
   }
 
-  Future<void> setSupplierActive(String id, bool active) => _patch('/suppliers/$id/active', {'active': '$active'});
+  Future<void> setDriverActive(String id, bool active) => _patch('/drivers/$id/active', {'active': '$active'});
+
+  // --- Livraisons aux bâtiments (M4) -------------------------------------------------------
+  /// Historique : (total, compteurs {in_transit, received, gaps}, page).
+  Future<(int, Map<String, int>, List<StockDelivery>)> deliveries({
+    String? status,
+    String? farmId,
+    bool gaps = false,
+    int skip = 0,
+    int limit = 30,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _get('/deliveries', {
+        if (status != null) 'status': status,
+        if (farmId != null) 'farmId': farmId,
+        if (gaps) 'gaps': 'true',
+        'skip': '$skip',
+        'limit': '$limit',
+      }),
+    );
+    return (
+      (res['total'] as num).toInt(),
+      Map<String, dynamic>.from(res['counts']).map((k, v) => MapEntry(k, (v as num).toInt())),
+      _list(res['items']).map(StockDelivery.fromMap).toList(),
+    );
+  }
+
+  Future<StockDelivery> delivery(String id) async =>
+      StockDelivery.fromMap(Map<String, dynamic>.from(await _get('/deliveries/$id')));
+
+  /// Livre un lot : la quantité sort aussitôt du stock, la livraison part « en route ».
+  Future<StockDelivery> createDelivery({
+    required String farmId,
+    required String lotId,
+    required double quantity,
+    String? driverId,
+    String? note,
+  }) async => StockDelivery.fromMap(
+    Map<String, dynamic>.from(
+      await _post('/deliveries', {
+        'farmId': farmId,
+        'lotId': lotId,
+        'quantity': quantity,
+        'driverId': driverId,
+        'note': note,
+      }),
+    ),
+  );
+
+  /// Le bâtiment confirme l'arrivée (quantité reçue, état, remarque).
+  Future<StockDelivery> receiveDelivery(
+    String id, {
+    required double quantity,
+    String state = 'bon',
+    String? note,
+  }) async => StockDelivery.fromMap(
+    Map<String, dynamic>.from(
+      await _post('/deliveries/$id/receive', {'quantity': quantity, 'state': state, 'note': note}),
+    ),
+  );
+
+  /// Retour en stock (correction d'une erreur) dans le lot et le lieu d'origine.
+  Future<StockDelivery> returnDelivery(String id, {required double quantity, required String reason}) async =>
+      StockDelivery.fromMap(
+        Map<String, dynamic>.from(await _post('/deliveries/$id/return', {'quantity': quantity, 'reason': reason})),
+      );
 
   // --- Lieux de stockage ---------------------------------------------------------------
   Future<List<StockLocation>> locations({String? type, bool includeInactive = false}) async => _list(
@@ -122,8 +186,12 @@ class StockService {
   }
 
   // --- Articles ------------------------------------------------------------------------
-  Future<List<StockItem>> items({String? categoryId, String? q, bool includeInactive = false, bool low = false}) async =>
-      _list(
+  Future<List<StockItem>> items({
+    String? categoryId,
+    String? q,
+    bool includeInactive = false,
+    bool low = false,
+  }) async => _list(
     await _get('/items', {
       if (low) 'low': 'true',
       if (categoryId != null) 'categoryId': categoryId,
@@ -196,17 +264,11 @@ class StockService {
   /// Crée (id null) ou corrige / renvoie une réception ; elle part « à valider ».
   Future<StockReception> saveReception({
     String? id,
-    String? supplierId,
     String? deliveryNote,
     String? note,
     required List<ReceptionLine> lines,
   }) async {
-    final body = {
-      'supplierId': supplierId,
-      'deliveryNote': deliveryNote,
-      'note': note,
-      'lines': lines.map((l) => l.toBody()).toList(),
-    };
+    final body = {'deliveryNote': deliveryNote, 'note': note, 'lines': lines.map((l) => l.toBody()).toList()};
     return StockReception.fromMap(
       Map<String, dynamic>.from(id == null ? await _post('/receptions', body) : await _put('/receptions/$id', body)),
     );

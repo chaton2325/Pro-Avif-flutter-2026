@@ -53,31 +53,31 @@ class StockUnit {
   );
 }
 
-/// Fournisseur (liste gérée dans le Paramétrage).
-class StockSupplier {
+/// Chauffeur (liste gérée dans le Paramétrage), noté sur chaque livraison.
+class StockDriver {
   final String id;
   final String name;
   final String? phone;
   final String? note;
   final bool isActive;
-  final int receptionsCount;
+  final int deliveriesCount;
 
-  StockSupplier({
+  StockDriver({
     required this.id,
     required this.name,
     this.phone,
     this.note,
     this.isActive = true,
-    this.receptionsCount = 0,
+    this.deliveriesCount = 0,
   });
 
-  factory StockSupplier.fromMap(Map<String, dynamic> m) => StockSupplier(
+  factory StockDriver.fromMap(Map<String, dynamic> m) => StockDriver(
     id: m['_id'] as String,
     name: m['name'] as String? ?? '?',
     phone: m['phone'] as String?,
     note: m['note'] as String?,
     isActive: m['isActive'] != false,
-    receptionsCount: (m['receptionsCount'] as num?)?.toInt() ?? 0,
+    deliveriesCount: (m['deliveriesCount'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -579,7 +579,7 @@ class StockReception {
   bool get validated => status == 'validated';
 
   /// « BL-2611-045 · VétoPharma » (ou le n° interne s'il n'y a pas de bon).
-  String get title => [deliveryNote ?? number, supplier ?? 'sans fournisseur'].join(' · ');
+  String get title => deliveryNote == null ? number : '$number · BL $deliveryNote';
 
   factory StockReception.fromMap(Map<String, dynamic> m) => StockReception(
     id: m['_id'] as String,
@@ -747,4 +747,133 @@ class StockMovement {
     by: m['by'] as String? ?? '',
     at: stockDate(m['at']),
   );
+}
+
+// --- Livraisons aux bâtiments (M4) -----------------------------------------------------------
+
+/// Un retour (ré-entrée en stock) sur une livraison.
+class StockDeliveryReturn {
+  final double quantity;
+  final String reason;
+  final String by;
+  final DateTime? at;
+
+  StockDeliveryReturn({required this.quantity, required this.reason, this.by = '', this.at});
+
+  factory StockDeliveryReturn.fromMap(Map<String, dynamic> m) => StockDeliveryReturn(
+    quantity: _d(m['quantity']),
+    reason: m['reason'] as String? ?? '',
+    by: m['by'] as String? ?? '',
+    at: stockDate(m['at']),
+  );
+}
+
+/// État à l'arrivée (clé serveur → libellé).
+const stockArrivalStates = {
+  'bon': 'Bon',
+  'abime': 'Abîmé',
+  'rupture_froid': 'Rupture de la chaîne du froid',
+  'autre': 'Autre',
+};
+
+/// Livraison d'un lot à un bâtiment : « en route » puis « reçue » par le bâtiment.
+class StockDelivery {
+  final String id;
+  final String number;
+  final String farmId;
+  final String farmName;
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final String categoryIcon;
+  final String? photoFileId;
+  final String lotNumber;
+  final String? expiryDate;
+  final String fromLocationName;
+  final String? fromLocationType;
+  final double quantity;
+  final String? driverName;
+  final String? note;
+  final String status; // in_transit | received
+  final String createdBy;
+  final DateTime? createdAt;
+  final double? receivedQuantity;
+  final String? receivedState;
+  final String? receivedNote;
+  final String? receivedBy;
+  final DateTime? receivedAt;
+  final double gap;
+  final double returnedQuantity;
+  final List<StockDeliveryReturn> returns;
+
+  StockDelivery({
+    required this.id,
+    required this.number,
+    required this.farmId,
+    required this.farmName,
+    required this.itemId,
+    required this.itemName,
+    required this.unit,
+    this.categoryIcon = '📦',
+    this.photoFileId,
+    required this.lotNumber,
+    this.expiryDate,
+    required this.fromLocationName,
+    this.fromLocationType,
+    required this.quantity,
+    this.driverName,
+    this.note,
+    required this.status,
+    this.createdBy = '',
+    this.createdAt,
+    this.receivedQuantity,
+    this.receivedState,
+    this.receivedNote,
+    this.receivedBy,
+    this.receivedAt,
+    this.gap = 0,
+    this.returnedQuantity = 0,
+    this.returns = const [],
+  });
+
+  bool get inTransit => status == 'in_transit';
+  bool get fromFridge => fromLocationType == 'frigo';
+
+  /// Quantité réellement partie (envoyée moins les retours).
+  double get sent => quantity - returnedQuantity;
+
+  factory StockDelivery.fromMap(Map<String, dynamic> m) {
+    final r = m['received'] == null ? null : Map<String, dynamic>.from(m['received']);
+    return StockDelivery(
+      id: m['_id'] as String,
+      number: m['number'] as String? ?? '?',
+      farmId: m['farmId'] as String? ?? '',
+      farmName: m['farmName'] as String? ?? '?',
+      itemId: m['itemId'] as String? ?? '',
+      itemName: m['itemName'] as String? ?? '?',
+      unit: m['unit'] as String? ?? '',
+      categoryIcon: m['categoryIcon'] as String? ?? '📦',
+      photoFileId: m['photoFileId'] as String?,
+      lotNumber: m['lotNumber'] as String? ?? '?',
+      expiryDate: m['expiryDate'] as String?,
+      fromLocationName: m['fromLocationName'] as String? ?? '?',
+      fromLocationType: m['fromLocationType'] as String?,
+      quantity: _d(m['quantity']),
+      driverName: m['driverName'] as String?,
+      note: m['note'] as String?,
+      status: m['status'] as String? ?? 'in_transit',
+      createdBy: m['createdBy'] as String? ?? '',
+      createdAt: stockDate(m['createdAt']),
+      receivedQuantity: r == null ? null : _d(r['quantity']),
+      receivedState: r?['state'] as String?,
+      receivedNote: r?['note'] as String?,
+      receivedBy: r?['by'] as String?,
+      receivedAt: r == null ? null : stockDate(r['at']),
+      gap: _d(m['gap']),
+      returnedQuantity: _d(m['returnedQuantity']),
+      returns: [
+        for (final x in (m['returns'] as List? ?? [])) StockDeliveryReturn.fromMap(Map<String, dynamic>.from(x)),
+      ],
+    );
+  }
 }

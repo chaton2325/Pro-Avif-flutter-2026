@@ -176,7 +176,7 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
               ),
               if (r != null)
                 Text(
-                  '${r.supplier ?? 'sans fournisseur'} · reçue par ${r.createdBy}'
+                  'Reçue par ${r.createdBy}'
                   '${r.createdAt == null ? '' : ' le ${DateFormat('dd/MM').format(r.createdAt!)}'}',
                   style: const TextStyle(fontSize: 12, color: StockColors.muted),
                 ),

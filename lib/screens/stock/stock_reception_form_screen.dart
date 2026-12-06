@@ -5,10 +5,8 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
-import 'stock_settings_screen.dart' show showStockSupplierSheet;
 
-/// Réception d'une livraison (maquette écran 16), par le magasinier : fournisseur facultatif,
-/// n° de bon de livraison, une ligne par lot. Elle part « à valider » : rien n'entre en stock
+/// Réception d'une livraison (maquette écran 16), par le magasinier : n° de bon de livraison, une ligne par lot. Elle part « à valider » : rien n'entre en stock
 /// avant la validation du comptable. Sert aussi à corriger puis renvoyer une réception refusée.
 /// Renvoie (pop) la réception enregistrée.
 class StockReceptionFormScreen extends StatefulWidget {
@@ -22,14 +20,12 @@ class StockReceptionFormScreen extends StatefulWidget {
 
 class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
   final _api = StockService.instance;
-  late String? _supplierId = widget.reception?.supplierId;
   late final _deliveryNote = TextEditingController(text: widget.reception?.deliveryNote ?? '');
   late final _note = TextEditingController(text: widget.reception?.note ?? '');
   late final List<ReceptionLine> _lines = [...?widget.reception?.lines];
 
   List<StockItem>? _items;
   List<StockLocation> _locations = [];
-  List<StockSupplier> _suppliers = [];
   String? _error;
 
   @override
@@ -48,30 +44,16 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await Future.wait([_api.items(), _api.locations(), _api.suppliers(includeInactive: true)]);
+      final r = await Future.wait([_api.items(), _api.locations()]);
       if (!mounted) return;
       setState(() {
         _items = r[0] as List<StockItem>;
         _locations = r[1] as List<StockLocation>;
-        _suppliers = r[2] as List<StockSupplier>;
         _error = null;
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
-  }
-
-  /// Fournisseurs proposés : les actifs, plus celui de la réception même s'il a été désactivé.
-  List<StockSupplier> get _supplierChoices => _suppliers.where((x) => x.isActive || x.id == _supplierId).toList();
-
-  Future<void> _newSupplier() async {
-    final created = await showStockSupplierSheet(context);
-    if (created == null || !mounted) return;
-    setState(() {
-      _suppliers.add(created);
-      _supplierId = created.id; // choisi d'office
-    });
-    stockSnack(context, 'Fournisseur « ${created.name} » créé', ok: true);
   }
 
   Future<void> _editLine([int? index]) async {
@@ -98,7 +80,6 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
         context,
         () => _api.saveReception(
           id: widget.reception?.id,
-          supplierId: _supplierId,
           deliveryNote: clean(_deliveryNote),
           note: clean(_note),
           lines: _lines,
@@ -145,28 +126,6 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
                       style: const TextStyle(color: Color(0xFF9B1C1C), height: 1.35),
                     ),
                   ),
-                DropdownButtonFormField<String?>(
-                  initialValue: _supplierChoices.any((x) => x.id == _supplierId) ? _supplierId : null,
-                  isExpanded: true,
-                  decoration: stockInput(
-                    'Fournisseur (facultatif)',
-                    helper: 'Aucun pour un don, un autre site ou un fournisseur inconnu.',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('— Aucun fournisseur —')),
-                    for (final x in _supplierChoices) DropdownMenuItem<String?>(value: x.id, child: Text(x.name)),
-                  ],
-                  onChanged: (v) => setState(() => _supplierId = v),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: StockColors.teal),
-                    onPressed: _newSupplier,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Nouveau fournisseur'),
-                  ),
-                ),
                 TextField(
                   controller: _deliveryNote,
                   textCapitalization: TextCapitalization.characters,

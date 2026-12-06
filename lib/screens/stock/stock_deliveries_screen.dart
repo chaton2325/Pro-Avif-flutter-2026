@@ -1,0 +1,282 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../models/stock.dart';
+import '../../services/permission_service.dart';
+import '../../services/stock_service.dart';
+import '../../utils/stock_colors.dart';
+import '../../widgets/stock_widgets.dart';
+import 'stock_delivery_detail_screen.dart';
+import 'stock_delivery_form_screen.dart';
+
+/// Livraisons aux bâtiments (maquette écrans 09 et 24) : EN ROUTE (le bâtiment doit confirmer
+/// l'arrivée — stock.recevoir), REÇUES, et celles reçues avec un ÉCART. Le magasinier
+/// (stock.livrer) crée les livraisons et corrige une erreur par un retour.
+class StockDeliveriesScreen extends StatefulWidget {
+  final bool isAdmin;
+
+  const StockDeliveriesScreen({super.key, this.isAdmin = false});
+
+  @override
+  State<StockDeliveriesScreen> createState() => _StockDeliveriesScreenState();
+}
+
+class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with SingleTickerProviderStateMixin {
+  static const _tabsKeys = ['in_transit', 'received', 'gaps'];
+  static const _page = 30;
+  final _api = StockService.instance;
+  late final TabController _tabs = TabController(length: 3, vsync: this);
+  final Map<String, List<StockDelivery>> _items = {};
+  final Map<String, int> _totals = {};
+  Map<String, int> _counts = {};
+  final Set<String> _loadingMore = {};
+  String? _error;
+
+  bool get _canDeliver => widget.isAdmin || PermissionService.instance.can('stock.livrer');
+  bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<(int, Map<String, int>, List<StockDelivery>)> _fetch(String key, {int skip = 0}) => key == 'gaps'
+      ? _api.deliveries(gaps: true, skip: skip, limit: _page)
+      : _api.deliveries(status: key, skip: skip, limit: _page);
+
+  Future<void> _loadAll() async {
+    try {
+      final res = await Future.wait(_tabsKeys.map((k) => _fetch(k)));
+      if (!mounted) return;
+      setState(() {
+        for (var i = 0; i < _tabsKeys.length; i++) {
+          final (total, counts, items) = res[i];
+          _items[_tabsKeys[i]] = items;
+          _totals[_tabsKeys[i]] = total;
+          _counts = counts;
+        }
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  Future<void> _more(String key) async {
+    if (_loadingMore.contains(key)) return; // pas de double chargement
+    setState(() => _loadingMore.add(key));
+    try {
+      final (total, counts, items) = await _fetch(key, skip: _items[key]!.length);
+      if (mounted) {
+        setState(() {
+          _items[key]!.addAll(items);
+          _totals[key] = total;
+          _counts = counts;
+        });
+      }
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _loadingMore.remove(key));
+    }
+  }
+
+  Future<void> _new() async {
+    final d = await Navigator.push<StockDelivery>(
+      context,
+      MaterialPageRoute(builder: (_) => const StockDeliveryFormScreen()),
+    );
+    if (d == null || !mounted) return;
+    stockSnack(context, 'Livraison ${d.number} en route vers ${d.farmName}', ok: true);
+    _tabs.animateTo(0);
+    _loadAll();
+  }
+
+  Future<void> _open(StockDelivery d) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StockDeliveryDetailScreen(deliveryId: d.id, canReceive: _canReceive, canReturn: _canDeliver),
+      ),
+    );
+    if (changed == true && mounted) _loadAll();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    String tab(String label, String k) => _counts[k] == null ? label : '$label (${_counts[k]})';
+    return Scaffold(
+      backgroundColor: StockColors.surface,
+      appBar: AppBar(
+        backgroundColor: StockColors.tealDark,
+        foregroundColor: Colors.white,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Livraisons', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            Text('Sorties vers les bâtiments', style: TextStyle(fontSize: 12, color: Colors.white70)),
+          ],
+        ),
+        bottom: TabBar(
+          controller: _tabs,
+          indicatorColor: Colors.white,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white60,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+          tabs: [
+            Tab(text: tab('En route', 'in_transit')),
+            Tab(text: tab('Reçues', 'received')),
+            Tab(text: tab('Écarts', 'gaps')),
+          ],
+        ),
+      ),
+      floatingActionButton: _canDeliver
+          ? FloatingActionButton.extended(
+              backgroundColor: StockColors.teal,
+              foregroundColor: Colors.white,
+              onPressed: _new,
+              icon: const Icon(Icons.local_shipping_outlined),
+              label: const Text('Nouvelle livraison'),
+            )
+          : null,
+      body: _error != null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_error!, style: const TextStyle(color: Color(0xFF9B1C1C))),
+                  const SizedBox(height: 12),
+                  OutlinedButton(onPressed: _loadAll, child: const Text('Réessayer')),
+                ],
+              ),
+            )
+          : _items.isEmpty
+          ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
+          : TabBarView(controller: _tabs, children: [for (final k in _tabsKeys) _list(k)]),
+    );
+  }
+
+  Widget _list(String key) {
+    final items = _items[key] ?? [];
+    final empty = switch (key) {
+      'in_transit' => 'Aucune livraison en route.',
+      'received' => 'Aucune livraison reçue.',
+      _ => 'Aucun écart entre envoyé et reçu.',
+    };
+    return RefreshIndicator(
+      color: StockColors.teal,
+      onRefresh: _loadAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
+        children: [
+          if (key == 'in_transit' && _canReceive && items.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                'Touchez une livraison arrivée au bâtiment pour confirmer la quantité reçue et son état.',
+                style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
+              ),
+            ),
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 60),
+              child: Text(
+                empty,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: StockColors.muted),
+              ),
+            ),
+          for (final d in items) stockDeliveryCard(d, onTap: () => _open(d)),
+          if (items.length < (_totals[key] ?? 0))
+            Center(
+              child: OutlinedButton.icon(
+                onPressed: _loadingMore.contains(key) ? null : () => _more(key),
+                icon: _loadingMore.contains(key)
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: StockColors.teal),
+                      )
+                    : const Icon(Icons.expand_more_rounded),
+                label: Text('Voir plus (${(_totals[key] ?? 0) - items.length})'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Carte d'une livraison (maquette écran 09) : article → bâtiment, lot, lieu, date, chauffeur,
+/// quantité et état (EN ROUTE / REÇU / ÉCART).
+Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
+  final (tag, bg, fg) = d.inTransit
+      ? ('EN ROUTE', StockColors.warnTint, StockColors.warn)
+      : d.gap > 0
+      ? ('ÉCART', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
+      : ('REÇU', StockColors.okTint, StockColors.ok);
+  final lot = d.lotNumber == 'SANS-LOT' ? null : 'Lot ${d.lotNumber}';
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: StockColors.border),
+          ),
+          child: Row(
+            children: [
+              StockPhoto(fileId: d.photoFileId, fallback: d.categoryIcon, size: 44),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${d.itemName} → ${d.farmName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                    Text(
+                      [
+                        if (lot != null) lot,
+                        '${d.fromFridge ? '❄ ' : ''}${d.fromLocationName}',
+                        if (d.createdAt != null) DateFormat('dd/MM').format(d.createdAt!),
+                        if (d.driverName != null) '🚚 ${d.driverName}',
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('−${stockQty(d.quantity)} ${d.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  StockTag(tag, background: bg, foreground: fg),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
