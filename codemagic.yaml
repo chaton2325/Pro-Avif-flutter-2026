@@ -84,14 +84,22 @@ definitions:
     - &build_ipa
       name: Compiler l'IPA (Release)
       script: |
-        set -e
+        #!/usr/bin/env bash
+        set -o pipefail
         flutter build ipa --release \
           --build-number=$BUILD_NUMBER \
           --dart-define=API_BASE_URL=$API_BASE_URL \
-          --export-options-plist=/Users/builder/export_options.plist
+          --export-options-plist=/Users/builder/export_options.plist 2>&1 | tee build_ios.log
+        status=$?
+        if [ $status -ne 0 ]; then
+          echo "================ ERREURS (resume) ================"
+          grep -nE "error:|Error:|ERROR|failed|Failed" build_ios.log | grep -v "Target Integrity" | tail -40
+        fi
+        exit $status
 
   artifacts: &ios_artifacts
     - build/ios/ipa/*.ipa
+    - build_ios.log
     - /tmp/xcodebuild_logs/*.log
     - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
     - flutter_drive.log
@@ -114,10 +122,19 @@ workflows:
       - *pods
       - name: Compiler sans signature
         script: |
+          #!/usr/bin/env bash
+          set -o pipefail
           flutter build ios --release --no-codesign \
-            --dart-define=API_BASE_URL=$API_BASE_URL
+            --dart-define=API_BASE_URL=$API_BASE_URL 2>&1 | tee build_ios.log
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "================ ERREURS (resume) ================"
+            grep -nE "error:|Error:|ERROR|failed|Failed" build_ios.log | grep -v "Target Integrity" | tail -40
+          fi
+          exit $status
     artifacts:
       - build/ios/iphoneos/*.app
+      - build_ios.log
       - /tmp/xcodebuild_logs/*.log
 
   # 2) IPA signé, téléchargeable, SANS aucune publication.
