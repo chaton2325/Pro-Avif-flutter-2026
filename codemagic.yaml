@@ -10,9 +10,11 @@
 #   APP_STORE_CONNECT_KEY_IDENTIFIER  Key ID de la clé API
 #   APP_STORE_CONNECT_PRIVATE_KEY     contenu complet du fichier AuthKey_XXXX.p8
 #   CERTIFICATE_PRIVATE_KEY           clé privée RSA 2048 (PEM) du certificat de distribution
-# Groupe « app_config » :
-#   API_BASE_URL                      adresse du serveur, ex. https://proavif.mirhosty.com
-#   APP_STORE_APPLE_ID                (facultatif) Apple ID numérique de l'app dans App Store Connect
+# Groupe « app_config » (facultatif) :
+#   APP_STORE_APPLE_ID                Apple ID numérique de l'app dans App Store Connect
+#
+# Serveur : l'app compilée ici utilise la PRODUCTION, https://proavif.mirhosty.com (API_BASE_URL
+# ci-dessous). Pour un autre serveur, modifier cette valeur dans ce fichier.
 
 definitions:
   environment: &ios_env
@@ -24,6 +26,7 @@ definitions:
       - app_config
     vars:
       BUNDLE_ID: "com.proavif.proAvif"
+      API_BASE_URL: "https://proavif.mirhosty.com"
       XCODE_WORKSPACE: "ios/Runner.xcworkspace"
 
   scripts:
@@ -33,7 +36,7 @@ definitions:
         #!/usr/bin/env bash
         set -e
         missing=""
-        for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY API_BASE_URL; do
+        for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY; do
           if [ -z "${!v}" ]; then missing="$missing $v"; fi
         done
         if [ -n "$missing" ]; then
@@ -104,13 +107,15 @@ workflows:
       flutter: 3.38.3
       xcode: latest
       cocoapods: default
+      vars:
+        API_BASE_URL: "https://proavif.mirhosty.com"
     scripts:
       - *pub_get
       - *pods
       - name: Compiler sans signature
         script: |
           flutter build ios --release --no-codesign \
-            --dart-define=API_BASE_URL=${API_BASE_URL:-https://proavif.mirhosty.com}
+            --dart-define=API_BASE_URL=$API_BASE_URL
     artifacts:
       - build/ios/iphoneos/*.app
       - /tmp/xcodebuild_logs/*.log
