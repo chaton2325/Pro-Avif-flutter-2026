@@ -3,7 +3,12 @@ import '../../models/stock.dart';
 import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
+import '../../widgets/blocking_loader.dart';
+import '../../widgets/stock_widgets.dart';
+import 'stock_item_form_screen.dart';
+import 'stock_location_form_screen.dart';
 import 'stock_settings_screen.dart';
+import 'stock_stores_screen.dart';
 import 'stock_catalog_screen.dart';
 import 'stock_deliveries_screen.dart';
 import 'stock_material_screen.dart';
@@ -25,15 +30,25 @@ class _StockSpace {
 }
 
 const _spaces = [
-  _StockSpace('Paramétrage', 'Catégories, magasins, frigos, articles', Icons.tune_rounded, ['stock.parametrer'], 'M1'),
-  _StockSpace('Réceptions', 'Livraisons fournisseur à saisir et à valider', Icons.move_to_inbox_rounded, [
-    'stock.receptionner',
-    'stock.valider_reception',
-  ], 'M2'),
+  // Ordre du travail : ce qu'on a en stock → ce qui entre → ce qui sort → suivi → réglages.
   _StockSpace('Catalogue', 'Articles, lots, contenu des lieux', Icons.inventory_2_outlined, [
     'stock.voir',
     'stock.deplacer',
   ], 'M3'),
+  _StockSpace('Magasins', "Ce qu'il y a dans chaque magasin et ses frigos", Icons.warehouse_outlined, [
+    'stock.voir',
+    'stock.deplacer',
+    'stock.receptionner',
+    'stock.livrer',
+  ], 'MAG'),
+  _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
+    'stock.temperatures',
+    'stock.voir',
+  ], 'M6'),
+  _StockSpace('Réceptions', 'Livraisons fournisseur à saisir et à valider', Icons.move_to_inbox_rounded, [
+    'stock.receptionner',
+    'stock.valider_reception',
+  ], 'M2'),
   _StockSpace('Livraisons', 'Sorties vers les bâtiments, réception au bâtiment', Icons.local_shipping_outlined, [
     'stock.livrer',
     'stock.recevoir',
@@ -42,10 +57,6 @@ const _spaces = [
     'stock.livrer',
     'stock.recevoir',
   ], 'M5'),
-  _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
-    'stock.temperatures',
-    'stock.voir',
-  ], 'M6'),
   _StockSpace('Besoins', 'Liste des besoins, validation direction', Icons.checklist_rounded, [
     'stock.besoins',
     'stock.besoins.valider',
@@ -53,6 +64,7 @@ const _spaces = [
   _StockSpace('Suivi & alertes', 'Alertes, utilisation par lot, exports', Icons.query_stats_rounded, [
     'stock.suivi',
   ], 'M8'),
+  _StockSpace('Paramétrage', 'Catégories, magasins, frigos, articles', Icons.tune_rounded, ['stock.parametrer'], 'M1'),
 ];
 
 /// Liste des permissions du module (pour savoir si un compte doit voir l'entrée « Stock »).
@@ -84,6 +96,7 @@ class StockHomeScreen extends StatefulWidget {
 
 class _StockHomeScreenState extends State<StockHomeScreen> {
   final _perms = PermissionService.instance;
+  final _api = StockService.instance;
   StockMeta? _meta;
   String? _error;
 
@@ -119,6 +132,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   Widget? _screenFor(_StockSpace s) => switch (s.module) {
     'M1' => const StockSettingsScreen(),
     'M2' => StockReceptionsScreen(isAdmin: widget.isAdmin),
+    'MAG' => StockStoresScreen(isAdmin: widget.isAdmin),
     'M3' => StockCatalogScreen(isAdmin: widget.isAdmin),
     'M4' => StockDeliveriesScreen(isAdmin: widget.isAdmin),
     'M5' => StockMaterialScreen(isAdmin: widget.isAdmin),
@@ -161,6 +175,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                 child: Center(child: CircularProgressIndicator(color: StockColors.teal)),
               )
             else ...[
+              if (_canSetup) SliverToBoxAdapter(child: _quickActions()),
               SliverToBoxAdapter(child: _categories(_meta!)),
               SliverToBoxAdapter(child: _sectionTitle('Espaces')),
               _spacesGrid(),
@@ -261,6 +276,151 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .6, color: StockColors.muted),
     ),
   );
+
+  bool get _canSetup => widget.isAdmin || _perms.can('stock.parametrer');
+
+  /// Crée un article directement depuis l'accueil (catégorie déjà choisie si [categoryId]).
+  Future<void> _newItem([String? categoryId]) async {
+    try {
+      final (cats, units) = await runBlocking(
+        context,
+        () async => (await _api.categories(), await _api.units(includeInactive: true)),
+      );
+      if (!mounted) return;
+      final saved = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StockItemFormScreen(
+            categories: cats.where((c) => c.isActive).toList(),
+            units: units,
+            initialCategoryId: categoryId,
+          ),
+        ),
+      );
+      if (saved == true && mounted) {
+        stockSnack(context, 'Article créé', ok: true);
+        _load();
+      }
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  /// Crée un magasin ou un frigo (un frigo est toujours rangé dans un magasin).
+  Future<void> _newPlace(String type) async {
+    try {
+      final places = await runBlocking(context, () => _api.locations(type: 'magasin'));
+      if (!mounted) return;
+      final stores = places.where((l) => l.isActive).toList();
+      if (type == 'frigo' && stores.isEmpty) {
+        stockSnack(context, "Créez d'abord un magasin : un frigo se range toujours dans un magasin.");
+        return;
+      }
+      final saved = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StockLocationFormScreen(magasins: stores, initialType: type),
+        ),
+      );
+      if (saved != null && mounted) {
+        // le type a pu être changé dans le formulaire : on annonce celui qui a été enregistré
+        stockSnack(context, saved == 'frigo' ? 'Frigo créé' : 'Magasin créé', ok: true);
+        _load();
+      }
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  /// Raccourcis de création (stock.parametrer) : deux cartes à bordure colorée pour bien les
+  /// distinguer — articles (vert) et lieux de stockage (bleu).
+  Widget _quickActions() {
+    const green = Color(0xFF2E9D5B);
+    const blue = Color(0xFF1E88C8);
+    Widget action(Widget icon, String label, Color color, VoidCallback onTap) => Expanded(
+      child: Material(
+        color: color.withValues(alpha: .07),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: color.withValues(alpha: .35)),
+            ),
+            child: Column(
+              children: [
+                SizedBox(height: 26, child: Center(child: icon)),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: color),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    Widget card(IconData icon, String title, Color color, List<Widget> items) => Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color, width: 2),
+        boxShadow: [BoxShadow(color: color.withValues(alpha: .10), blurRadius: 10, offset: const Offset(0, 3))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color, size: 20),
+              const SizedBox(width: 6),
+              Text(
+                title.toUpperCase(),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, letterSpacing: .5, color: color),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (var i = 0; i < items.length; i++) ...[if (i > 0) const SizedBox(width: 8), items[i]],
+            ],
+          ),
+        ],
+      ),
+    );
+    Widget emoji(String e) => Text(e, style: const TextStyle(fontSize: 22));
+    final cats = _meta?.categories.where((c) => c.isActive).toList() ?? [];
+    return Column(
+      children: [
+        card(Icons.add_box_rounded, 'Créer un article', green, [
+          for (final c in cats.take(3)) action(emoji(c.icon), '+ ${_singular(c.name)}', green, () => _newItem(c.id)),
+          if (cats.length > 3) action(emoji('📦'), '+ Autre', green, () => _newItem()),
+        ]),
+        card(Icons.add_home_work_rounded, 'Créer un lieu de stockage', blue, [
+          action(
+            const Icon(Icons.warehouse_rounded, color: blue, size: 26),
+            '+ Magasin',
+            blue,
+            () => _newPlace('magasin'),
+          ),
+          action(const Icon(Icons.kitchen_rounded, color: blue, size: 26), '+ Frigo', blue, () => _newPlace('frigo')),
+        ]),
+      ],
+    );
+  }
+
+  /// « Vaccins » → « Vaccin », « Médicaments » → « Médicament » (libellé de bouton).
+  static String _singular(String name) =>
+      name.length > 3 && name.endsWith('s') ? name.substring(0, name.length - 1) : name;
 
   Widget _categories(StockMeta m) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,

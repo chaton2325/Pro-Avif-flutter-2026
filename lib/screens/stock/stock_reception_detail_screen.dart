@@ -94,38 +94,17 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
   }
 
   Future<void> _refuse() async {
-    final ctrl = TextEditingController(text: _comment.text.trim());
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Refuser la réception'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Rien n\'entre en stock. La réception revient au magasinier avec votre motif.',
-              style: TextStyle(fontSize: 13, color: StockColors.muted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              maxLines: 2,
-              decoration: stockInput('Motif du refus', hint: 'ex. mauvais lot livré'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF9B1C1C)),
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Refuser'),
-          ),
-        ],
-      ),
+    final reason = await showStockTextDialog(
+      context,
+      title: 'Refuser la réception',
+      message: "Rien n'entre en stock. La réception revient au magasinier avec votre motif.",
+      label: 'Motif du refus',
+      hint: 'ex. mauvais lot livré',
+      initial: _comment.text.trim(),
+      maxLines: 2,
+      confirm: 'Refuser',
+      confirmColor: const Color(0xFF9B1C1C),
     );
-    ctrl.dispose();
     if (reason == null || !mounted) return;
     if (reason.isEmpty) {
       stockSnack(context, 'Indiquez le motif du refus');

@@ -5,9 +5,12 @@ import '../../models/stock.dart';
 import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
+import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_location_contents.dart';
 import '../../widgets/stock_widgets.dart';
+import 'stock_item_form_screen.dart';
 import 'stock_item_sheet_screen.dart';
+import 'stock_location_form_screen.dart';
 
 /// Catalogue (M3) : les ARTICLES avec leur stock total (alerte « BAS » sous le seuil) — un appui
 /// ouvre la fiche de stock — et les LIEUX (magasins, frigos) — un appui montre leur contenu,
@@ -34,10 +37,59 @@ class _StockCatalogScreenState extends State<StockCatalogScreen> with SingleTick
   String? _error;
 
   bool get _canMove => widget.isAdmin || PermissionService.instance.can('stock.deplacer');
+  bool get _canCreate => widget.isAdmin || PermissionService.instance.can('stock.parametrer');
+
+  /// Crée un article sans quitter le catalogue (catégorie du filtre déjà choisie).
+  Future<void> _newItem() async {
+    try {
+      final (cats, units) = await runBlocking(
+        context,
+        () async => (await _api.categories(), await _api.units(includeInactive: true)),
+      );
+      if (!mounted) return;
+      final saved = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StockItemFormScreen(
+            categories: cats.where((c) => c.isActive).toList(),
+            units: units,
+            initialCategoryId: _catId,
+          ),
+        ),
+      );
+      if (saved == true && mounted) {
+        stockSnack(context, 'Article créé', ok: true);
+        _loadAll();
+      }
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  /// Crée un magasin ou un frigo sans quitter le catalogue.
+  Future<void> _newPlace() async {
+    try {
+      final places = await runBlocking(context, () => _api.locations(type: 'magasin'));
+      if (!mounted) return;
+      final saved = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(builder: (_) => StockLocationFormScreen(magasins: places.where((l) => l.isActive).toList())),
+      );
+      if (saved != null && mounted) {
+        stockSnack(context, saved == 'frigo' ? 'Frigo créé' : 'Magasin créé', ok: true);
+        _loadAll();
+      }
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _tabs.addListener(() {
+      if (!_tabs.indexIsChanging && mounted) setState(() {}); // le bouton + suit l'onglet
+    });
     _loadAll();
   }
 
@@ -135,6 +187,15 @@ class _StockCatalogScreenState extends State<StockCatalogScreen> with SingleTick
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: StockColors.surface,
+    floatingActionButton: !_canCreate || _error != null
+        ? null
+        : FloatingActionButton.extended(
+            backgroundColor: StockColors.teal,
+            foregroundColor: Colors.white,
+            onPressed: _tabs.index == 0 ? _newItem : _newPlace,
+            icon: const Icon(Icons.add_rounded),
+            label: Text(_tabs.index == 0 ? 'Nouvel article' : 'Nouveau magasin / frigo'),
+          ),
     appBar: AppBar(
       backgroundColor: StockColors.tealDark,
       foregroundColor: Colors.white,

@@ -124,3 +124,89 @@ class StockSwitch extends StatelessWidget {
     ),
   );
 }
+
+/// Fenêtre « saisir un texte » qui possède son propre champ : le contrôleur n'est libéré
+/// qu'une fois la fenêtre vraiment retirée (après l'animation de fermeture). Renvoie le texte
+/// saisi (rogné), ou null si annulé.
+Future<String?> showStockTextDialog(
+  BuildContext context, {
+  required String title,
+  required String label,
+  required String confirm,
+  String? hint,
+  String? message,
+  String initial = '',
+  int maxLines = 1,
+  Color confirmColor = StockColors.teal,
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _StockTextDialog(
+    title: title,
+    label: label,
+    confirm: confirm,
+    hint: hint,
+    message: message,
+    initial: initial,
+    maxLines: maxLines,
+    confirmColor: confirmColor,
+  ),
+);
+
+class _StockTextDialog extends StatefulWidget {
+  final String title, label, confirm, initial;
+  final String? hint, message;
+  final int maxLines;
+  final Color confirmColor;
+
+  const _StockTextDialog({
+    required this.title,
+    required this.label,
+    required this.confirm,
+    required this.initial,
+    required this.maxLines,
+    required this.confirmColor,
+    this.hint,
+    this.message,
+  });
+
+  @override
+  State<_StockTextDialog> createState() => _StockTextDialogState();
+}
+
+class _StockTextDialogState extends State<_StockTextDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.message != null) ...[
+          Text(widget.message!, style: const TextStyle(fontSize: 13, color: StockColors.muted)),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: _ctrl,
+          autofocus: true,
+          maxLines: widget.maxLines,
+          decoration: stockInput(widget.label, hint: widget.hint),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+      FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: widget.confirmColor),
+        onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+        child: Text(widget.confirm),
+      ),
+    ],
+  );
+}

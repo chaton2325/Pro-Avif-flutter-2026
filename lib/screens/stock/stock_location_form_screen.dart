@@ -11,8 +11,9 @@ import '../../widgets/stock_widgets.dart';
 class StockLocationFormScreen extends StatefulWidget {
   final StockLocation? location;
   final List<StockLocation> magasins; // magasins actifs (pour « situé dans »)
+  final String? initialType; // magasin | frigo (création)
 
-  const StockLocationFormScreen({super.key, this.location, required this.magasins});
+  const StockLocationFormScreen({super.key, this.location, required this.magasins, this.initialType});
 
   @override
   State<StockLocationFormScreen> createState() => _StockLocationFormScreenState();
@@ -20,7 +21,7 @@ class StockLocationFormScreen extends StatefulWidget {
 
 class _StockLocationFormScreenState extends State<StockLocationFormScreen> {
   late final StockLocation? _l = widget.location;
-  late String _type = _l?.type ?? 'magasin';
+  late String _type = _l?.type ?? widget.initialType ?? 'magasin';
   late final _name = TextEditingController(text: _l?.name ?? '');
   late final _note = TextEditingController(text: _l?.note ?? '');
   late final _min = TextEditingController(text: _fmt(_l?.tempMin ?? 2));
@@ -82,7 +83,7 @@ class _StockLocationFormScreenState extends State<StockLocationFormScreen> {
     };
     try {
       await runBlocking(context, () => StockService.instance.saveLocation(id: _l?.id, body: body));
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, _type); // le type réellement enregistré (magasin | frigo)
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }

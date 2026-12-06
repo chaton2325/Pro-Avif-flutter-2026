@@ -145,7 +145,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
   }
 
   Future<void> _openLocation([StockLocation? l]) async {
-    final saved = await Navigator.push<bool>(
+    final saved = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) => StockLocationFormScreen(
@@ -154,8 +154,9 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
         ),
       ),
     );
-    if (saved == true && mounted) {
-      stockSnack(context, l == null ? 'Lieu créé' : 'Lieu modifié', ok: true);
+    if (saved != null && mounted) {
+      final what = saved == 'frigo' ? 'Frigo' : 'Magasin';
+      stockSnack(context, l == null ? '$what créé' : '$what modifié', ok: true);
       _load();
     }
   }

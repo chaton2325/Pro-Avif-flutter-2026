@@ -72,27 +72,13 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
 
   // --- Nouvelle unité créée sans quitter la fiche ------------------------------------------
   Future<void> _createUnit() async {
-    final ctrl = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Nouvelle unité de suivi'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: stockInput("Nom de l'unité", hint: 'ex. bidon de 5 L'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: StockColors.teal),
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Créer'),
-          ),
-        ],
-      ),
+    final name = await showStockTextDialog(
+      context,
+      title: 'Nouvelle unité de suivi',
+      label: "Nom de l'unité",
+      hint: 'ex. bidon de 5 L',
+      confirm: 'Créer',
     );
-    ctrl.dispose();
     if (name == null || name.isEmpty || !mounted) return;
     try {
       final unit = await runBlocking(context, () => StockService.instance.createUnit(name));
@@ -140,8 +126,16 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
     );
     if (source == null || !mounted) return;
     // Photo réduite sur le téléphone : envoi rapide et sous la limite de 5 Mo du serveur.
-    final file = await ImagePicker().pickImage(source: source, maxWidth: 1280, maxHeight: 1280, imageQuality: 75);
-    if (file == null || !mounted) return;
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(source: source, maxWidth: 1280, maxHeight: 1280, imageQuality: 75);
+    } catch (e) {
+      // ex. MissingPluginException : l'app doit être réinstallée (arrêt complet puis flutter run)
+      if (mounted) stockSnack(context, "Impossible d'ouvrir l'appareil photo / la galerie : $e");
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final file = picked;
     try {
       final id = await runBlocking(context, () async {
         final bytes = await file.readAsBytes();
