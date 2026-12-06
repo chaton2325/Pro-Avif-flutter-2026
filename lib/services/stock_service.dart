@@ -90,6 +90,21 @@ class StockService {
 
   Future<void> setUnitActive(String id, bool active) => _patch('/units/$id/active', {'active': '$active'});
 
+  // --- Fournisseurs --------------------------------------------------------------------
+  Future<List<StockSupplier>> suppliers({bool includeInactive = false}) async => _list(
+    await _get('/suppliers', {if (includeInactive) 'includeInactive': 'true'}),
+  ).map(StockSupplier.fromMap).toList();
+
+  /// Crée (id null) ou modifie un fournisseur ; renvoie la fiche (pour la choisir aussitôt).
+  Future<StockSupplier> saveSupplier({String? id, required String name, String? phone, String? note}) async {
+    final body = {'name': name, 'phone': phone, 'note': note};
+    return StockSupplier.fromMap(
+      Map<String, dynamic>.from(id == null ? await _post('/suppliers', body) : await _put('/suppliers/$id', body)),
+    );
+  }
+
+  Future<void> setSupplierActive(String id, bool active) => _patch('/suppliers/$id/active', {'active': '$active'});
+
   // --- Lieux de stockage ---------------------------------------------------------------
   Future<List<StockLocation>> locations({String? type, bool includeInactive = false}) async => _list(
     await _get('/locations', {if (type != null) 'type': type, if (includeInactive) 'includeInactive': 'true'}),
@@ -154,6 +169,71 @@ class StockService {
   /// Le magasinier confirme que les vaccins du frigo sont bons : ils redeviennent livrables.
   Future<int> confirmLots(String id) async =>
       ((await _post('/fridges/$id/lots-checked', const {})) as Map)['checked'] as int;
+
+  // --- Réceptions (M2) -------------------------------------------------------------------
+  /// Réceptions d'un statut (pending | refused | validated) et le nombre par statut.
+  Future<(int total, Map<String, int> counts, List<StockReception> items)> receptions(
+    String status, {
+    int skip = 0,
+    int limit = 30,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _get('/receptions', {'status': status, 'skip': '$skip', 'limit': '$limit'}),
+    );
+    final counts = Map<String, dynamic>.from(res['counts'] as Map);
+    return (
+      (res['total'] as num).toInt(),
+      counts.map((k, v) => MapEntry(k, (v as num).toInt())),
+      _list(res['items']).map(StockReception.fromMap).toList(),
+    );
+  }
+
+  Future<StockReception> reception(String id) async =>
+      StockReception.fromMap(Map<String, dynamic>.from(await _get('/receptions/$id')));
+
+  /// Crée (id null) ou corrige / renvoie une réception ; elle part « à valider ».
+  Future<StockReception> saveReception({
+    String? id,
+    String? supplierId,
+    String? deliveryNote,
+    String? note,
+    required List<ReceptionLine> lines,
+  }) async {
+    final body = {
+      'supplierId': supplierId,
+      'deliveryNote': deliveryNote,
+      'note': note,
+      'lines': lines.map((l) => l.toBody()).toList(),
+    };
+    return StockReception.fromMap(
+      Map<String, dynamic>.from(id == null ? await _post('/receptions', body) : await _put('/receptions/$id', body)),
+    );
+  }
+
+  Future<StockReception> validateReception(String id, String? comment) async =>
+      StockReception.fromMap(Map<String, dynamic>.from(await _post('/receptions/$id/validate', {'comment': comment})));
+
+  Future<StockReception> refuseReception(String id, String reason) async =>
+      StockReception.fromMap(Map<String, dynamic>.from(await _post('/receptions/$id/refuse', {'reason': reason})));
+
+  /// Historique des entrées en stock (réceptions validées), filtrable.
+  Future<(int total, List<StockEntry> items)> entries({
+    String? categoryId,
+    String? month,
+    int skip = 0,
+    int limit = 30,
+  }) async {
+    final uri = Uri.parse('$_root/stock/entries').replace(
+      queryParameters: {
+        if (categoryId != null) 'categoryId': categoryId,
+        if (month != null) 'month': month,
+        'skip': '$skip',
+        'limit': '$limit',
+      },
+    );
+    final res = Map<String, dynamic>.from(_decode(await http.get(uri, headers: _headers)));
+    return ((res['total'] as num).toInt(), _list(res['items']).map(StockEntry.fromMap).toList());
+  }
 
   // --- Photos (module de fichiers du serveur) ------------------------------------------
   /// Envoie une photo d'article ; renvoie son id de fichier.

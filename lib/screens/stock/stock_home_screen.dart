@@ -5,6 +5,7 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import 'stock_settings_screen.dart';
 import 'stock_fridges_screen.dart';
+import 'stock_receptions_screen.dart';
 
 /// Un espace du module (une carte de l'accueil) : visible si le compte a au moins une des
 /// permissions [keys] (ou s'il est administrateur).
@@ -106,6 +107,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   /// Espaces déjà construits : leur écran. Les autres affichent encore « BIENTÔT ».
   Widget? _screenFor(_StockSpace s) => switch (s.module) {
     'M1' => const StockSettingsScreen(),
+    'M2' => StockReceptionsScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
     _ => null,
   };

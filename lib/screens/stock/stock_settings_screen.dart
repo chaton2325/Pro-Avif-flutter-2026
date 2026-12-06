@@ -21,11 +21,12 @@ class StockSettingsScreen extends StatefulWidget {
 
 class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTickerProviderStateMixin {
   final _api = StockService.instance;
-  late final TabController _tabs = TabController(length: 4, vsync: this, initialIndex: widget.initialTab);
+  late final TabController _tabs = TabController(length: 5, vsync: this, initialIndex: widget.initialTab);
   final _search = TextEditingController();
 
   List<StockCategory>? _categories;
   List<StockUnit> _units = [];
+  List<StockSupplier> _suppliers = [];
   List<StockLocation> _locations = [];
   List<StockItem> _items = [];
   String? _error;
@@ -56,6 +57,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
         _api.locations(includeInactive: true),
         _api.items(includeInactive: true),
         _api.units(includeInactive: true),
+        _api.suppliers(includeInactive: true),
       ]);
       if (!mounted) return;
       setState(() {
@@ -63,6 +65,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
         _locations = r[1] as List<StockLocation>;
         _items = r[2] as List<StockItem>;
         _units = r[3] as List<StockUnit>;
+        _suppliers = r[4] as List<StockSupplier>;
         _error = null;
       });
     } catch (e) {
@@ -133,6 +136,14 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
     }
   }
 
+  Future<void> _openSupplier([StockSupplier? s]) async {
+    final saved = await showStockSupplierSheet(context, supplier: s);
+    if (saved != null && mounted) {
+      stockSnack(context, s == null ? 'Fournisseur créé' : 'Fournisseur modifié', ok: true);
+      _load();
+    }
+  }
+
   Future<void> _openLocation([StockLocation? l]) async {
     final saved = await Navigator.push<bool>(
       context,
@@ -169,7 +180,8 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
     final fab = switch (_tabs.index) {
       0 => ('Nouvelle catégorie', () => _openCategory()),
       1 => ('Nouvelle unité', () => _openUnit()),
-      2 => ('Nouveau lieu / frigo', () => _openLocation()),
+      2 => ('Nouveau fournisseur', () => _openSupplier()),
+      3 => ('Nouveau lieu / frigo', () => _openLocation()),
       _ => ('Nouvel article', () => _openItem()),
     };
     return Scaffold(
@@ -202,6 +214,7 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
           tabs: const [
             Tab(text: 'Catégories'),
             Tab(text: 'Unités'),
+            Tab(text: 'Fournisseurs'),
             Tab(text: 'Lieux'),
             Tab(text: 'Articles'),
           ],
@@ -220,7 +233,10 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
           ? _errorView()
           : _categories == null
           ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
-          : TabBarView(controller: _tabs, children: [_categoriesTab(), _unitsTab(), _locationsTab(), _itemsTab()]),
+          : TabBarView(
+              controller: _tabs,
+              children: [_categoriesTab(), _unitsTab(), _suppliersTab(), _locationsTab(), _itemsTab()],
+            ),
     );
   }
 
@@ -400,6 +416,40 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
         child: Text(
           "L'unité fixe ce qui est compté en stock pour un article. Renommer une unité la renomme sur tous ses "
           "articles ; une unité désactivée n'est plus proposée pour les nouveaux articles.",
+          style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
+        ),
+      ),
+    );
+  }
+
+  // --- Onglet Fournisseurs -------------------------------------------------------------------
+  Widget _suppliersTab() {
+    final sups = _suppliers.where((s) => _showInactive || s.isActive).toList();
+    return _list(
+      [
+        for (final s in sups)
+          _card(
+            leading: _emoji('🚚'),
+            title: s.name,
+            subtitle: [
+              if (s.phone != null) s.phone!,
+              '${s.receptionsCount} réception${s.receptionsCount > 1 ? 's' : ''}',
+            ].join(' · '),
+            active: s.isActive,
+            onTap: () => _openSupplier(s),
+            onToggle: () => _toggle(
+              what: 'le fournisseur « ${s.name} »',
+              active: !s.isActive,
+              call: () => _api.setSupplierActive(s.id, !s.isActive),
+            ),
+          ),
+      ],
+      empty: 'Aucun fournisseur.\nAjoutez-les ici ou directement depuis une réception.',
+      header: const Padding(
+        padding: EdgeInsets.only(bottom: 10),
+        child: Text(
+          "Le fournisseur reste facultatif sur une réception (don, autre site…). Renommer un fournisseur le "
+          "renomme sur ses réceptions ; désactivé, il n'est plus proposé.",
           style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
         ),
       ),
@@ -742,6 +792,109 @@ class _UnitSheetState extends State<_UnitSheet> {
           child: Text(widget.unit == null ? "Ajouter l'unité" : 'Enregistrer'),
         ),
       ],
+    ),
+  );
+}
+
+/// Création / modification d'un fournisseur (aussi utilisée depuis une réception). Renvoie
+/// le fournisseur enregistré, ou null si annulé.
+Future<StockSupplier?> showStockSupplierSheet(BuildContext context, {StockSupplier? supplier}) =>
+    showModalBottomSheet<StockSupplier>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: StockColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => _SupplierSheet(supplier: supplier),
+    );
+
+class _SupplierSheet extends StatefulWidget {
+  final StockSupplier? supplier;
+
+  const _SupplierSheet({this.supplier});
+
+  @override
+  State<_SupplierSheet> createState() => _SupplierSheetState();
+}
+
+class _SupplierSheetState extends State<_SupplierSheet> {
+  late final _name = TextEditingController(text: widget.supplier?.name ?? '');
+  late final _phone = TextEditingController(text: widget.supplier?.phone ?? '');
+  late final _note = TextEditingController(text: widget.supplier?.note ?? '');
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _phone, _note]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'Le nom est obligatoire');
+      return;
+    }
+    String? clean(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    try {
+      final saved = await runBlocking(
+        context,
+        () => StockService.instance.saveSupplier(
+          id: widget.supplier?.id,
+          name: _name.text.trim(),
+          phone: clean(_phone),
+          note: clean(_note),
+        ),
+      );
+      if (mounted) Navigator.pop(context, saved);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.supplier == null ? 'Nouveau fournisseur' : 'Modifier le fournisseur',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _name,
+            autofocus: widget.supplier == null,
+            textCapitalization: TextCapitalization.words,
+            decoration: stockInput('Nom', hint: 'ex. VétoPharma'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            decoration: stockInput('Téléphone (facultatif)'),
+          ),
+          const SizedBox(height: 12),
+          TextField(controller: _note, maxLines: 2, decoration: stockInput('Remarque (facultatif)')),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(_error!, style: const TextStyle(color: Color(0xFF9B1C1C))),
+          ],
+          const SizedBox(height: 16),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: StockColors.teal,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _save,
+            child: Text(widget.supplier == null ? 'Ajouter le fournisseur' : 'Enregistrer'),
+          ),
+        ],
+      ),
     ),
   );
 }

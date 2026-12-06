@@ -53,6 +53,34 @@ class StockUnit {
   );
 }
 
+/// Fournisseur (liste gérée dans le Paramétrage).
+class StockSupplier {
+  final String id;
+  final String name;
+  final String? phone;
+  final String? note;
+  final bool isActive;
+  final int receptionsCount;
+
+  StockSupplier({
+    required this.id,
+    required this.name,
+    this.phone,
+    this.note,
+    this.isActive = true,
+    this.receptionsCount = 0,
+  });
+
+  factory StockSupplier.fromMap(Map<String, dynamic> m) => StockSupplier(
+    id: m['_id'] as String,
+    name: m['name'] as String? ?? '?',
+    phone: m['phone'] as String?,
+    note: m['note'] as String?,
+    isActive: m['isActive'] != false,
+    receptionsCount: (m['receptionsCount'] as num?)?.toInt() ?? 0,
+  );
+}
+
 /// Lieu de stockage : un magasin, ou un frigo (rangé dans un magasin, n'accepte que les
 /// catégories « frigo obligatoire »).
 class StockLocation {
@@ -415,5 +443,218 @@ class StockContentItem {
     total: _d(m['total']),
     toCheck: (m['toCheck'] as num?)?.toInt() ?? 0,
     lots: (m['lots'] as List? ?? const []).map((e) => StockContentLot.fromMap(Map<String, dynamic>.from(e))).toList(),
+  );
+}
+
+// --- Réceptions (M2) -------------------------------------------------------------------------
+
+/// Une ligne de réception = un lot reçu.
+class ReceptionLine {
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final String? photoFileId;
+  final String categoryIcon;
+  final bool perishable;
+  final String? lotNumber; // « SANS-LOT » pour le matériel reçu sans n°
+  final String? expiryDate; // AAAA-MM-JJ
+  final String locationId;
+  final String locationName;
+  final String? locationType;
+  final double quantity; // quantité comptée (entre en stock)
+  final double? quantityDelivered; // quantité du bon de livraison
+
+  ReceptionLine({
+    required this.itemId,
+    required this.itemName,
+    this.unit = '',
+    this.photoFileId,
+    this.categoryIcon = '📦',
+    this.perishable = true,
+    this.lotNumber,
+    this.expiryDate,
+    required this.locationId,
+    required this.locationName,
+    this.locationType,
+    required this.quantity,
+    this.quantityDelivered,
+  });
+
+  bool get hasGap => quantityDelivered != null && quantityDelivered != quantity;
+  bool get noLot => lotNumber == null || lotNumber == 'SANS-LOT';
+
+  factory ReceptionLine.fromMap(Map<String, dynamic> m) => ReceptionLine(
+    itemId: m['itemId'] as String,
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    photoFileId: m['photoFileId'] as String?,
+    categoryIcon: m['categoryIcon'] as String? ?? '📦',
+    perishable: m['perishable'] != false,
+    lotNumber: m['lotNumber'] as String?,
+    expiryDate: m['expiryDate'] as String?,
+    locationId: m['locationId'] as String,
+    locationName: m['locationName'] as String? ?? '?',
+    locationType: m['locationType'] as String?,
+    quantity: _d(m['quantity']),
+    quantityDelivered: _dn(m['quantityDelivered']),
+  );
+
+  Map<String, dynamic> toBody() => {
+    'itemId': itemId,
+    'lotNumber': noLot ? null : lotNumber,
+    'expiryDate': expiryDate,
+    'locationId': locationId,
+    'quantity': quantity,
+    'quantityDelivered': quantityDelivered,
+  };
+}
+
+class ReceptionEvent {
+  final String action; // created | edited | refused | resent | validated
+  final String by;
+  final DateTime? at;
+  final String? note;
+
+  ReceptionEvent({required this.action, this.by = '', this.at, this.note});
+
+  factory ReceptionEvent.fromMap(Map<String, dynamic> m) => ReceptionEvent(
+    action: m['action'] as String? ?? '',
+    by: m['by'] as String? ?? '',
+    at: stockDate(m['at']),
+    note: m['note'] as String?,
+  );
+}
+
+/// Réception d'une livraison : à valider (pending), refusée (refused) ou validée (validated).
+class StockReception {
+  final String id;
+  final String number;
+  final String? supplierId;
+  final String? supplier; // nom du fournisseur (tenu à jour s'il est renommé)
+  final String? deliveryNote;
+  final String? note;
+  final String status;
+  final List<ReceptionLine> lines;
+  final String createdBy;
+  final DateTime? createdAt;
+  final String? validatedBy;
+  final DateTime? validatedAt;
+  final String? comment;
+  final String? refusedBy;
+  final DateTime? refusedAt;
+  final String? refuseReason;
+  final List<ReceptionEvent> history;
+  final double unitsCount;
+  final int gapsCount;
+  final List<String> locations;
+
+  StockReception({
+    required this.id,
+    required this.number,
+    this.supplierId,
+    this.supplier,
+    this.deliveryNote,
+    this.note,
+    required this.status,
+    this.lines = const [],
+    this.createdBy = '',
+    this.createdAt,
+    this.validatedBy,
+    this.validatedAt,
+    this.comment,
+    this.refusedBy,
+    this.refusedAt,
+    this.refuseReason,
+    this.history = const [],
+    this.unitsCount = 0,
+    this.gapsCount = 0,
+    this.locations = const [],
+  });
+
+  bool get pending => status == 'pending';
+  bool get refused => status == 'refused';
+  bool get validated => status == 'validated';
+
+  /// « BL-2611-045 · VétoPharma » (ou le n° interne s'il n'y a pas de bon).
+  String get title => [deliveryNote ?? number, supplier ?? 'sans fournisseur'].join(' · ');
+
+  factory StockReception.fromMap(Map<String, dynamic> m) => StockReception(
+    id: m['_id'] as String,
+    number: m['number'] as String? ?? '?',
+    supplierId: m['supplierId'] as String?,
+    supplier: m['supplier'] as String?,
+    deliveryNote: m['deliveryNote'] as String?,
+    note: m['note'] as String?,
+    status: m['status'] as String? ?? 'pending',
+    lines: (m['lines'] as List? ?? const []).map((e) => ReceptionLine.fromMap(Map<String, dynamic>.from(e))).toList(),
+    createdBy: m['createdBy'] as String? ?? '',
+    createdAt: stockDate(m['createdAt']),
+    validatedBy: m['validatedBy'] as String?,
+    validatedAt: stockDate(m['validatedAt']),
+    comment: m['comment'] as String?,
+    refusedBy: m['refusedBy'] as String?,
+    refusedAt: stockDate(m['refusedAt']),
+    refuseReason: m['refuseReason'] as String?,
+    history: (m['history'] as List? ?? const [])
+        .map((e) => ReceptionEvent.fromMap(Map<String, dynamic>.from(e)))
+        .toList(),
+    unitsCount: _d(m['unitsCount']),
+    gapsCount: (m['gapsCount'] as num?)?.toInt() ?? 0,
+    locations: (m['locations'] as List? ?? const []).map((e) => e.toString()).toList(),
+  );
+}
+
+/// Une entrée en stock (historique des entrées, maquette écran 07).
+class StockEntry {
+  final String id;
+  final String itemName;
+  final String unit;
+  final String? photoFileId;
+  final String? lotNumber;
+  final String? expiryDate;
+  final double quantity;
+  final String? locationName;
+  final String? locationType;
+  final String? receptionId;
+  final String? receptionNumber;
+  final String? supplier;
+  final String? receivedBy;
+  final String? validatedBy;
+  final DateTime? at;
+
+  StockEntry({
+    required this.id,
+    required this.itemName,
+    this.unit = '',
+    this.photoFileId,
+    this.lotNumber,
+    this.expiryDate,
+    required this.quantity,
+    this.locationName,
+    this.locationType,
+    this.receptionId,
+    this.receptionNumber,
+    this.supplier,
+    this.receivedBy,
+    this.validatedBy,
+    this.at,
+  });
+
+  factory StockEntry.fromMap(Map<String, dynamic> m) => StockEntry(
+    id: m['_id'] as String,
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    photoFileId: m['photoFileId'] as String?,
+    lotNumber: m['lotNumber'] as String?,
+    expiryDate: m['expiryDate'] as String?,
+    quantity: _d(m['quantity']),
+    locationName: m['locationName'] as String?,
+    locationType: m['locationType'] as String?,
+    receptionId: m['receptionId'] as String?,
+    receptionNumber: m['receptionNumber'] as String?,
+    supplier: m['supplier'] as String?,
+    receivedBy: m['receivedBy'] as String?,
+    validatedBy: m['validatedBy'] as String?,
+    at: stockDate(m['at']),
   );
 }
