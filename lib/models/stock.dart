@@ -208,3 +208,212 @@ class StockMeta {
 
 /// Affiche une quantité sans « ,0 » inutile.
 String stockQty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2).replaceAll('.', ',');
+
+// --- Chaîne du froid (M6) ------------------------------------------------------------------
+
+/// Date du serveur (UTC, sans fuseau) → heure locale du téléphone.
+DateTime? stockDate(dynamic v) {
+  if (v is! String || v.isEmpty) return null;
+  return DateTime.tryParse(v.endsWith('Z') || v.contains('+') ? v : '${v}Z')?.toLocal();
+}
+
+/// Une version d'un relevé : la saisie d'origine ou une correction.
+class FridgeReadingVersion {
+  final double temperature;
+  final double? humidity;
+  final String status;
+  final String by;
+  final DateTime? at;
+
+  FridgeReadingVersion({required this.temperature, this.humidity, required this.status, this.by = '', this.at});
+
+  factory FridgeReadingVersion.fromMap(Map<String, dynamic> m) => FridgeReadingVersion(
+    temperature: _d(m['temperature']),
+    humidity: _dn(m['humidity']),
+    status: m['status'] as String? ?? 'ok',
+    by: m['by'] as String? ?? '',
+    at: stockDate(m['at']),
+  );
+}
+
+/// Relevé du jour d'un frigo (température, humidité), fiche « Frigos pour vaccins ».
+/// Corrigeable plusieurs fois : [history] garde chaque version remplacée (qui, quand).
+class FridgeReading {
+  final String id;
+  final String locationId;
+  final String date; // AAAA-MM-JJ
+  final String hour; // « 22:00 »
+  final double temperature;
+  final double? humidity;
+  final String status; // ok | too_cold | too_hot
+  final double tempMin;
+  final double tempMax;
+  final String? note;
+  final String by; // auteur de la dernière saisie / correction
+  final DateTime? at; // heure de la dernière saisie / correction
+  final List<FridgeReadingVersion> history; // versions remplacées, de la plus ancienne à la plus récente
+
+  FridgeReading({
+    required this.id,
+    required this.locationId,
+    required this.date,
+    required this.hour,
+    required this.temperature,
+    this.humidity,
+    required this.status,
+    required this.tempMin,
+    required this.tempMax,
+    this.note,
+    this.by = '',
+    this.at,
+    this.history = const [],
+  });
+
+  bool get ok => status == 'ok';
+  int get corrections => history.length;
+
+  /// Toutes les versions, de la plus récente (l'actuelle) à la saisie d'origine.
+  List<FridgeReadingVersion> get versions => [
+    FridgeReadingVersion(temperature: temperature, humidity: humidity, status: status, by: by, at: at),
+    ...history.reversed,
+  ];
+
+  factory FridgeReading.fromMap(Map<String, dynamic> m) => FridgeReading(
+    id: m['_id'] as String,
+    locationId: m['locationId'] as String? ?? '',
+    date: m['date'] as String? ?? '',
+    hour: m['hour'] as String? ?? '22:00',
+    temperature: _d(m['temperature']),
+    humidity: _dn(m['humidity']),
+    status: m['status'] as String? ?? 'ok',
+    tempMin: _d(m['tempMin']),
+    tempMax: _d(m['tempMax']),
+    note: m['note'] as String?,
+    by: m['by'] as String? ?? '',
+    at: stockDate(m['at']),
+    history: (m['previous'] as List? ?? const [])
+        .map((e) => FridgeReadingVersion.fromMap(Map<String, dynamic>.from(e)))
+        .toList(),
+  );
+}
+
+/// Frigo tel qu'affiché sur l'écran « Frigos pour vaccins ».
+class Fridge {
+  final StockLocation location;
+  final int lotsCount;
+  final int toCheckCount;
+  final FridgeReading? last;
+  final FridgeReading? day; // relevé du jour affiché (peut être null)
+
+  Fridge({required this.location, this.lotsCount = 0, this.toCheckCount = 0, this.last, this.day});
+
+  String get id => location.id;
+  String get name => location.name;
+  double get tempMin => location.tempMin ?? 2;
+  double get tempMax => location.tempMax ?? 8;
+  String get hour => location.readingHour ?? '22:00';
+
+  factory Fridge.fromMap(Map<String, dynamic> m) {
+    FridgeReading? r(String k) => m[k] == null ? null : FridgeReading.fromMap(Map<String, dynamic>.from(m[k]));
+    return Fridge(
+      location: StockLocation.fromMap(m),
+      lotsCount: (m['lotsCount'] as num?)?.toInt() ?? 0,
+      toCheckCount: (m['toCheckCount'] as num?)?.toInt() ?? 0,
+      last: r('lastReading'),
+      day: r('dayReading'),
+    );
+  }
+}
+
+/// « 22:00 » → « 22h », « 21:30 » → « 21h30 ».
+String fridgeHour(String h) {
+  final p = h.split(':');
+  return p.length == 2 && p[1] == '00' ? '${int.tryParse(p[0]) ?? p[0]}h' : h.replaceFirst(':', 'h');
+}
+
+/// Nombre au format de la fiche du client : point décimal, une décimale (6.3).
+String fridgeNum(double v) => v.toStringAsFixed(1);
+
+/// Message WhatsApp en texte classique, exactement au format de la fiche du client.
+String fridgeWhatsAppText(List<Fridge> fridges) {
+  final withReading = fridges.where((f) => f.day != null).toList();
+  final hours = withReading.map((f) => f.day!.hour).toSet();
+  final b = StringBuffer('.#FRIGOS POUR VACCINS\n');
+  if (hours.length <= 1) b.write('Horaire relevé: ${fridgeHour(hours.isEmpty ? '22:00' : hours.first)}\n');
+  for (final f in withReading) {
+    final r = f.day!;
+    b.write('\n* ${f.name}\n');
+    if (hours.length > 1) b.write('Horaire relevé: ${fridgeHour(r.hour)}\n');
+    b.write('Temp: ${fridgeNum(r.temperature)}°C\n');
+    if (r.humidity != null) b.write('Humidité: ${fridgeNum(r.humidity!)}%\n');
+  }
+  return b.toString().trimRight();
+}
+
+// --- Contenu d'un lieu (frigo ou magasin) --------------------------------------------------
+
+class StockContentLot {
+  final String lotId;
+  final String lotNumber;
+  final double quantity;
+  final String? expiryDate; // AAAA-MM-JJ
+  final bool toCheck;
+  final String? toCheckReason;
+
+  StockContentLot({
+    required this.lotId,
+    required this.lotNumber,
+    required this.quantity,
+    this.expiryDate,
+    this.toCheck = false,
+    this.toCheckReason,
+  });
+
+  DateTime? get expiry => expiryDate == null ? null : DateTime.tryParse(expiryDate!);
+
+  factory StockContentLot.fromMap(Map<String, dynamic> m) => StockContentLot(
+    lotId: m['lotId'] as String,
+    lotNumber: m['lotNumber'] as String? ?? '?',
+    quantity: _d(m['quantity']),
+    expiryDate: m['expiryDate'] as String?,
+    toCheck: m['toCheck'] == true,
+    toCheckReason: m['toCheckReason'] as String?,
+  );
+}
+
+/// Un article rangé dans un lieu, avec ses lots (celui qui périme le plus tôt en premier).
+class StockContentItem {
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final int? dosesPerUnit;
+  final String? photoFileId;
+  final String categoryIcon;
+  final double total;
+  final int toCheck;
+  final List<StockContentLot> lots;
+
+  StockContentItem({
+    required this.itemId,
+    required this.itemName,
+    required this.unit,
+    this.dosesPerUnit,
+    this.photoFileId,
+    this.categoryIcon = '📦',
+    required this.total,
+    this.toCheck = 0,
+    this.lots = const [],
+  });
+
+  factory StockContentItem.fromMap(Map<String, dynamic> m) => StockContentItem(
+    itemId: m['itemId'] as String,
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    dosesPerUnit: (m['dosesPerUnit'] as num?)?.toInt(),
+    photoFileId: m['photoFileId'] as String?,
+    categoryIcon: m['categoryIcon'] as String? ?? '📦',
+    total: _d(m['total']),
+    toCheck: (m['toCheck'] as num?)?.toInt() ?? 0,
+    lots: (m['lots'] as List? ?? const []).map((e) => StockContentLot.fromMap(Map<String, dynamic>.from(e))).toList(),
+  );
+}

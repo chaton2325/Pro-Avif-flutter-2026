@@ -4,6 +4,7 @@ import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import 'stock_settings_screen.dart';
+import 'stock_fridges_screen.dart';
 
 /// Un espace du module (une carte de l'accueil) : visible si le compte a au moins une des
 /// permissions [keys] (ou s'il est administrateur).
@@ -29,7 +30,10 @@ const _spaces = [
   ], 'M3'),
   _StockSpace('Sorties', 'Livraisons aux bâtiments, chauffeur', Icons.local_shipping_outlined, ['stock.livrer'], 'M4'),
   _StockSpace('Matériel', 'Retours et transferts entre bâtiments', Icons.swap_horiz_rounded, ['stock.livrer'], 'M5'),
-  _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, ['stock.temperatures'], 'M6'),
+  _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
+    'stock.temperatures',
+    'stock.voir',
+  ], 'M6'),
   _StockSpace('Besoins', 'Liste des besoins, validation direction', Icons.checklist_rounded, [
     'stock.besoins',
     'stock.besoins.valider',
@@ -102,6 +106,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   /// Espaces déjà construits : leur écran. Les autres affichent encore « BIENTÔT ».
   Widget? _screenFor(_StockSpace s) => switch (s.module) {
     'M1' => const StockSettingsScreen(),
+    'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
     _ => null,
   };
 
@@ -244,7 +249,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     children: [
       _sectionTitle('Catégories'),
       SizedBox(
-        height: 92,
+        height: 108,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -254,7 +259,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
             final c = m.categories[i];
             return Container(
               width: 150,
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
@@ -282,10 +287,17 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                     ],
                   ),
                   const Spacer(),
-                  Text(c.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                  Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                  ),
                   Text(
                     '${c.itemsCount} article${c.itemsCount > 1 ? 's' : ''}'
                     '${c.perishableDefault ? '' : ' · non périssable'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11.5, color: StockColors.muted),
                   ),
                 ],

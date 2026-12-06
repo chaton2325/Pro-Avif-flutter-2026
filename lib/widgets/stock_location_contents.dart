@@ -1,0 +1,203 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../models/stock.dart';
+import '../services/stock_service.dart';
+import '../utils/stock_colors.dart';
+import 'stock_widgets.dart';
+
+/// Contenu d'un lieu de stockage (frigo ou magasin) : chaque article avec sa photo, son total
+/// et ses lots (n°, quantité, péremption, « à vérifier »). Réutilisable partout où l'on ouvre
+/// un lieu.
+class StockLocationContents extends StatefulWidget {
+  final String locationId;
+  final String emptyText;
+
+  const StockLocationContents({super.key, required this.locationId, this.emptyText = 'Ce lieu est vide.'});
+
+  @override
+  State<StockLocationContents> createState() => _StockLocationContentsState();
+}
+
+class _StockLocationContentsState extends State<StockLocationContents> with AutomaticKeepAliveClientMixin {
+  List<StockContentItem>? _items;
+  String? _error;
+
+  @override
+  bool get wantKeepAlive => true; // pas de rechargement à chaque changement d'onglet
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final items = await StockService.instance.locationContents(widget.locationId);
+      if (mounted) {
+        setState(() {
+          _items = items;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final items = _items;
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFF9B1C1C)),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
+            ],
+          ),
+        ),
+      );
+    }
+    if (items == null) return const Center(child: CircularProgressIndicator(color: StockColors.teal));
+    final lots = items.fold<int>(0, (n, i) => n + i.lots.length);
+    return RefreshIndicator(
+      color: StockColors.teal,
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+        children: [
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 60),
+              child: Column(
+                children: [
+                  const Text('🧊', style: TextStyle(fontSize: 40)),
+                  const SizedBox(height: 8),
+                  Text(
+                    widget.emptyText,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: StockColors.muted),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            Text(
+              '${items.length} article${items.length > 1 ? 's' : ''} · $lots lot${lots > 1 ? 's' : ''}',
+              style: const TextStyle(fontSize: 12.5, color: StockColors.muted, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            for (final i in items) _itemCard(i),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _itemCard(StockContentItem i) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: i.toCheck > 0 ? const Color(0xFFF1D28F) : StockColors.border),
+    ),
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+          child: Row(
+            children: [
+              StockPhoto(fileId: i.photoFileId, fallback: i.categoryIcon, size: 46),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(i.itemName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text(
+                      [
+                        '${i.lots.length} lot${i.lots.length > 1 ? 's' : ''}',
+                        if (i.dosesPerUnit != null) '${i.unit} de ${i.dosesPerUnit} doses',
+                      ].join(' · '),
+                      style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    stockQty(i.total),
+                    style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: StockColors.tealDark),
+                  ),
+                  Text(i.unit, style: const TextStyle(fontSize: 11.5, color: StockColors.muted)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        for (final l in i.lots) _lotRow(l, i.unit),
+      ],
+    ),
+  );
+
+  Widget _lotRow(StockContentLot l, String unit) {
+    final exp = l.expiry;
+    final days = exp?.difference(DateUtils.dateOnly(DateTime.now())).inDays;
+    final (expColor, expText) = exp == null
+        ? (StockColors.muted, 'sans péremption')
+        : days! < 0
+        ? (const Color(0xFF9B1C1C), 'périmé le ${DateFormat('dd/MM/yyyy').format(exp)}')
+        : days <= 30
+        ? (StockColors.warn, 'périme le ${DateFormat('dd/MM/yyyy').format(exp)} ($days j)')
+        : (StockColors.muted, 'périme le ${DateFormat('dd/MM/yyyy').format(exp)}');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: l.toCheck ? StockColors.warnTint : const Color(0xFFF7F9FA),
+        border: const Border(top: BorderSide(color: StockColors.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Lot ${l.lotNumber}',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
+                    if (l.toCheck) ...[
+                      const SizedBox(width: 6),
+                      const StockTag('À VÉRIFIER', background: Colors.white, foreground: StockColors.warn),
+                    ],
+                  ],
+                ),
+                Text(expText, style: TextStyle(fontSize: 11.5, color: expColor)),
+                if (l.toCheck && l.toCheckReason != null)
+                  Text(l.toCheckReason!, style: const TextStyle(fontSize: 11, color: Color(0xFF6B4A06))),
+              ],
+            ),
+          ),
+          Text('${stockQty(l.quantity)} $unit', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+        ],
+      ),
+    );
+  }
+}

@@ -100,6 +100,12 @@ class StockService {
 
   Future<void> setLocationActive(String id, bool active) => _patch('/locations/$id/active', {'active': '$active'});
 
+  /// Ce qui est rangé dans un lieu (frigo ou magasin), article par article.
+  Future<List<StockContentItem>> locationContents(String id) async {
+    final res = Map<String, dynamic>.from(await _get('/locations/$id/contents'));
+    return _list(res['items']).map(StockContentItem.fromMap).toList();
+  }
+
   // --- Articles ------------------------------------------------------------------------
   Future<List<StockItem>> items({String? categoryId, String? q, bool includeInactive = false}) async => _list(
     await _get('/items', {
@@ -114,6 +120,40 @@ class StockService {
   );
 
   Future<void> setItemActive(String id, bool active) => _patch('/items/$id/active', {'active': '$active'});
+
+  // --- Chaîne du froid (M6) ------------------------------------------------------------
+  /// Frigos actifs avec leur relevé du jour [date] (AAAA-MM-JJ) et leurs lots à vérifier.
+  Future<List<Fridge>> fridges(String date) async {
+    final res = Map<String, dynamic>.from(await _get('/fridges', {'date': date}));
+    return _list(res['fridges']).map(Fridge.fromMap).toList();
+  }
+
+  /// Enregistre le relevé d'un ou plusieurs frigos ; renvoie les frigos hors plage.
+  Future<List<String>> saveReadings(String date, List<Map<String, dynamic>> readings) async {
+    final res = Map<String, dynamic>.from(await _post('/fridges/readings', {'date': date, 'readings': readings}));
+    return _list(res['results']).where((r) => r['status'] != 'ok').map((r) => r['name'] as String).toList();
+  }
+
+  /// Historique d'un frigo, du plus récent au plus ancien.
+  Future<(int total, int outOfRange7d, List<FridgeReading>)> fridgeReadings(
+    String id, {
+    int skip = 0,
+    int limit = 30,
+  }) async {
+    final res = Map<String, dynamic>.from(await _get('/fridges/$id/readings', {'skip': '$skip', 'limit': '$limit'}));
+    return (
+      (res['total'] as num).toInt(),
+      (res['outOfRange7d'] as num).toInt(),
+      _list(res['items']).map(FridgeReading.fromMap).toList(),
+    );
+  }
+
+  /// Lots d'un frigo marqués « à vérifier » après un écart de température.
+  Future<List<Map<String, dynamic>>> lotsToCheck(String id) async => _list(await _get('/fridges/$id/lots-to-check'));
+
+  /// Le magasinier confirme que les vaccins du frigo sont bons : ils redeviennent livrables.
+  Future<int> confirmLots(String id) async =>
+      ((await _post('/fridges/$id/lots-checked', const {})) as Map)['checked'] as int;
 
   // --- Photos (module de fichiers du serveur) ------------------------------------------
   /// Envoie une photo d'article ; renvoie son id de fichier.
