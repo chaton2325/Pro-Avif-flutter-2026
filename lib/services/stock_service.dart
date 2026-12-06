@@ -122,8 +122,10 @@ class StockService {
   }
 
   // --- Articles ------------------------------------------------------------------------
-  Future<List<StockItem>> items({String? categoryId, String? q, bool includeInactive = false}) async => _list(
+  Future<List<StockItem>> items({String? categoryId, String? q, bool includeInactive = false, bool low = false}) async =>
+      _list(
     await _get('/items', {
+      if (low) 'low': 'true',
       if (categoryId != null) 'categoryId': categoryId,
       if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
       if (includeInactive) 'includeInactive': 'true',
@@ -234,6 +236,26 @@ class StockService {
     final res = Map<String, dynamic>.from(_decode(await http.get(uri, headers: _headers)));
     return ((res['total'] as num).toInt(), _list(res['items']).map(StockEntry.fromMap).toList());
   }
+
+  // --- Fiche de stock et déplacements (M3) ------------------------------------------------
+  /// Article et ses lots lieu par lieu.
+  Future<(StockItem item, List<StockLotPlace> lots)> itemSheet(String id) async {
+    final res = Map<String, dynamic>.from(await _get('/items/$id/sheet'));
+    return (
+      StockItem.fromMap(Map<String, dynamic>.from(res['item'])),
+      _list(res['lots']).map(StockLotPlace.fromMap).toList(),
+    );
+  }
+
+  /// Mouvements de l'article (du plus récent au plus ancien) avec le solde après chacun.
+  Future<(int total, List<StockMovement> items)> itemMovements(String id, {int skip = 0, int limit = 30}) async {
+    final res = Map<String, dynamic>.from(await _get('/items/$id/movements', {'skip': '$skip', 'limit': '$limit'}));
+    return ((res['total'] as num).toInt(), _list(res['items']).map(StockMovement.fromMap).toList());
+  }
+
+  /// Déplace tout ou partie d'un lot vers un autre lieu (stock total inchangé).
+  Future<void> moveLot({required String lotId, required String toLocationId, required double quantity, String? note}) =>
+      _post('/moves', {'lotId': lotId, 'toLocationId': toLocationId, 'quantity': quantity, 'note': note});
 
   // --- Photos (module de fichiers du serveur) ------------------------------------------
   /// Envoie une photo d'article ; renvoie son id de fichier.

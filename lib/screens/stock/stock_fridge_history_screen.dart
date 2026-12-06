@@ -13,8 +13,9 @@ import 'stock_fridge_reading_screen.dart';
 class StockFridgeHistoryScreen extends StatefulWidget {
   final Fridge fridge;
   final bool canEnter;
+  final bool canMove;
 
-  const StockFridgeHistoryScreen({super.key, required this.fridge, this.canEnter = false});
+  const StockFridgeHistoryScreen({super.key, required this.fridge, this.canEnter = false, this.canMove = false});
 
   @override
   State<StockFridgeHistoryScreen> createState() => _StockFridgeHistoryScreenState();
@@ -151,7 +152,12 @@ class _StockFridgeHistoryScreenState extends State<StockFridgeHistoryScreen> wit
       body: TabBarView(
         controller: _tabs,
         children: [
-          StockLocationContents(locationId: _f.id, emptyText: 'Ce frigo est vide.'),
+          StockLocationContents(
+            locationId: _f.id,
+            locationName: _f.name,
+            canMove: widget.canMove,
+            emptyText: 'Ce frigo est vide.',
+          ),
           _readingsTab(last),
         ],
       ),

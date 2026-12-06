@@ -204,7 +204,11 @@ class _StockFridgesScreenState extends State<StockFridgesScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => StockFridgeHistoryScreen(fridge: f, canEnter: _canEnter),
+        builder: (_) => StockFridgeHistoryScreen(
+          fridge: f,
+          canEnter: _canEnter,
+          canMove: widget.isAdmin || PermissionService.instance.can('stock.deplacer'),
+        ),
       ),
     );
     if (mounted) _load();

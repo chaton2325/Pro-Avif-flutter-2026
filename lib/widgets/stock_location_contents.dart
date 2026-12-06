@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../models/stock.dart';
 import '../services/stock_service.dart';
 import '../utils/stock_colors.dart';
+import '../screens/stock/stock_move_sheet.dart';
 import 'stock_widgets.dart';
 
 /// Contenu d'un lieu de stockage (frigo ou magasin) : chaque article avec sa photo, son total
@@ -12,7 +13,18 @@ class StockLocationContents extends StatefulWidget {
   final String locationId;
   final String emptyText;
 
-  const StockLocationContents({super.key, required this.locationId, this.emptyText = 'Ce lieu est vide.'});
+  /// Nom du lieu et droit de déplacer (stock.deplacer) : si [canMove], chaque lot propose
+  /// « Déplacer ce lot » (bouton ⇄ ou appui long).
+  final String locationName;
+  final bool canMove;
+
+  const StockLocationContents({
+    super.key,
+    required this.locationId,
+    this.emptyText = 'Ce lieu est vide.',
+    this.locationName = '',
+    this.canMove = false,
+  });
 
   @override
   State<StockLocationContents> createState() => _StockLocationContentsState();
@@ -147,12 +159,31 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
             ],
           ),
         ),
-        for (final l in i.lots) _lotRow(l, i.unit),
+        for (final l in i.lots) _lotRow(l, i),
       ],
     ),
   );
 
-  Widget _lotRow(StockContentLot l, String unit) {
+  Future<void> _move(StockContentLot l, StockContentItem i) async {
+    final done = await showStockMoveSheet(
+      context,
+      itemName: i.itemName,
+      unit: i.unit,
+      requiresFridge: i.requiresFridge,
+      lotId: l.lotId,
+      lotNumber: l.lotNumber,
+      fromLocationId: widget.locationId,
+      fromLocationName: widget.locationName,
+      available: l.quantity,
+      toCheck: l.toCheck,
+    );
+    if (!done || !mounted) return;
+    stockSnack(context, 'Lot ${l.lotNumber} déplacé', ok: true);
+    _load();
+  }
+
+  Widget _lotRow(StockContentLot l, StockContentItem i) {
+    final unit = i.unit;
     final exp = l.expiry;
     final days = exp?.difference(DateUtils.dateOnly(DateTime.now())).inDays;
     final (expColor, expText) = exp == null
@@ -162,41 +193,51 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
         : days <= 30
         ? (StockColors.warn, 'périme le ${DateFormat('dd/MM/yyyy').format(exp)} ($days j)')
         : (StockColors.muted, 'périme le ${DateFormat('dd/MM/yyyy').format(exp)}');
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      decoration: BoxDecoration(
-        color: l.toCheck ? StockColors.warnTint : const Color(0xFFF7F9FA),
-        border: const Border(top: BorderSide(color: StockColors.border)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Lot ${l.lotNumber}',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+    return InkWell(
+      onLongPress: widget.canMove ? () => _move(l, i) : null,
+      child: Container(
+        padding: EdgeInsets.fromLTRB(12, 8, widget.canMove ? 0 : 12, 8),
+        decoration: BoxDecoration(
+          color: l.toCheck ? StockColors.warnTint : const Color(0xFFF7F9FA),
+          border: const Border(top: BorderSide(color: StockColors.border)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Lot ${l.lotNumber}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
                       ),
-                    ),
-                    if (l.toCheck) ...[
-                      const SizedBox(width: 6),
-                      const StockTag('À VÉRIFIER', background: Colors.white, foreground: StockColors.warn),
+                      if (l.toCheck) ...[
+                        const SizedBox(width: 6),
+                        const StockTag('À VÉRIFIER', background: Colors.white, foreground: StockColors.warn),
+                      ],
                     ],
-                  ],
-                ),
-                Text(expText, style: TextStyle(fontSize: 11.5, color: expColor)),
-                if (l.toCheck && l.toCheckReason != null)
-                  Text(l.toCheckReason!, style: const TextStyle(fontSize: 11, color: Color(0xFF6B4A06))),
-              ],
+                  ),
+                  Text(expText, style: TextStyle(fontSize: 11.5, color: expColor)),
+                  if (l.toCheck && l.toCheckReason != null)
+                    Text(l.toCheckReason!, style: const TextStyle(fontSize: 11, color: Color(0xFF6B4A06))),
+                ],
+              ),
             ),
-          ),
-          Text('${stockQty(l.quantity)} $unit', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-        ],
+            Text('${stockQty(l.quantity)} $unit', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+            if (widget.canMove)
+              IconButton(
+                tooltip: 'Déplacer ce lot',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.swap_horiz_rounded, color: StockColors.teal),
+                onPressed: () => _move(l, i),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -4,6 +4,7 @@ import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import 'stock_settings_screen.dart';
+import 'stock_catalog_screen.dart';
 import 'stock_fridges_screen.dart';
 import 'stock_receptions_screen.dart';
 
@@ -108,6 +109,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   Widget? _screenFor(_StockSpace s) => switch (s.module) {
     'M1' => const StockSettingsScreen(),
     'M2' => StockReceptionsScreen(isAdmin: widget.isAdmin),
+    'M3' => StockCatalogScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
     _ => null,
   };

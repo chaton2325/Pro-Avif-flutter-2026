@@ -417,6 +417,7 @@ class StockContentItem {
   final int? dosesPerUnit;
   final String? photoFileId;
   final String categoryIcon;
+  final bool requiresFridge;
   final double total;
   final int toCheck;
   final List<StockContentLot> lots;
@@ -428,6 +429,7 @@ class StockContentItem {
     this.dosesPerUnit,
     this.photoFileId,
     this.categoryIcon = '📦',
+    this.requiresFridge = false,
     required this.total,
     this.toCheck = 0,
     this.lots = const [],
@@ -440,6 +442,7 @@ class StockContentItem {
     dosesPerUnit: (m['dosesPerUnit'] as num?)?.toInt(),
     photoFileId: m['photoFileId'] as String?,
     categoryIcon: m['categoryIcon'] as String? ?? '📦',
+    requiresFridge: m['requiresFridge'] == true,
     total: _d(m['total']),
     toCheck: (m['toCheck'] as num?)?.toInt() ?? 0,
     lots: (m['lots'] as List? ?? const []).map((e) => StockContentLot.fromMap(Map<String, dynamic>.from(e))).toList(),
@@ -655,6 +658,93 @@ class StockEntry {
     supplier: m['supplier'] as String?,
     receivedBy: m['receivedBy'] as String?,
     validatedBy: m['validatedBy'] as String?,
+    at: stockDate(m['at']),
+  );
+}
+
+// --- Catalogue, fiche de stock, déplacements (M3) --------------------------------------------
+
+/// Un lot d'un article dans un lieu (fiche de stock).
+class StockLotPlace {
+  final String lotId;
+  final String lotNumber;
+  final double quantity;
+  final String? expiryDate;
+  final bool toCheck;
+  final String? toCheckReason;
+  final String locationId;
+  final String locationName;
+  final String? locationType;
+
+  StockLotPlace({
+    required this.lotId,
+    required this.lotNumber,
+    required this.quantity,
+    this.expiryDate,
+    this.toCheck = false,
+    this.toCheckReason,
+    required this.locationId,
+    required this.locationName,
+    this.locationType,
+  });
+
+  bool get inFridge => locationType == 'frigo';
+
+  factory StockLotPlace.fromMap(Map<String, dynamic> m) => StockLotPlace(
+    lotId: m['lotId'] as String,
+    lotNumber: m['lotNumber'] as String? ?? '?',
+    quantity: _d(m['quantity']),
+    expiryDate: m['expiryDate'] as String?,
+    toCheck: m['toCheck'] == true,
+    toCheckReason: m['toCheckReason'] as String?,
+    locationId: m['locationId'] as String? ?? '',
+    locationName: m['locationName'] as String? ?? '?',
+    locationType: m['locationType'] as String?,
+  );
+}
+
+/// Un mouvement de la fiche de stock, avec le solde (stock total) après lui.
+class StockMovement {
+  final String id;
+  final String type; // entree | sortie | deplacement | correction
+  final double quantity;
+  final double delta;
+  final double balance;
+  final String? lotNumber;
+  final String? fromLocationName;
+  final String? toLocationName;
+  final String? farmName;
+  final String? note;
+  final String by;
+  final DateTime? at;
+
+  StockMovement({
+    required this.id,
+    required this.type,
+    required this.quantity,
+    required this.delta,
+    required this.balance,
+    this.lotNumber,
+    this.fromLocationName,
+    this.toLocationName,
+    this.farmName,
+    this.note,
+    this.by = '',
+    this.at,
+  });
+
+  factory StockMovement.fromMap(Map<String, dynamic> m) => StockMovement(
+    id: m['_id'] as String,
+    type: m['type'] as String? ?? '',
+    quantity: _d(m['quantity']),
+    delta: _d(m['delta']),
+    balance: _d(m['balance']),
+    lotNumber: m['lotNumber'] as String?,
+    fromLocationName: m['fromLocationName'] as String?,
+    toLocationName: m['toLocationName'] as String?,
+    farmName: m['farmName'] as String?,
+    note: m['note'] as String?,
+    by: m['by'] as String? ?? '',
     at: stockDate(m['at']),
   );
 }
