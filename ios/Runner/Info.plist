@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Prendre la photo d'un article du stock pour le reconnaître à chaque réception.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choisir la photo d'un article du stock dans la galerie.</string>
 </dict>
 </plist>

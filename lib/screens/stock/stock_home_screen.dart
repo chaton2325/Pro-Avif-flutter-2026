@@ -3,6 +3,7 @@ import '../../models/stock.dart';
 import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
+import 'stock_settings_screen.dart';
 
 /// Un espace du module (une carte de l'accueil) : visible si le compte a au moins une des
 /// permissions [keys] (ou s'il est administrateur).
@@ -98,7 +99,19 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
 
   List<_StockSpace> get _visible => widget.isAdmin ? _spaces : _spaces.where((s) => _perms.canAny(s.keys)).toList();
 
-  void _open(_StockSpace s) {
+  /// Espaces déjà construits : leur écran. Les autres affichent encore « BIENTÔT ».
+  Widget? _screenFor(_StockSpace s) => switch (s.module) {
+    'M1' => const StockSettingsScreen(),
+    _ => null,
+  };
+
+  Future<void> _open(_StockSpace s) async {
+    final screen = _screenFor(s);
+    if (screen != null) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+      _load(); // chiffres clés à jour au retour
+      return;
+    }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('« ${s.title} » arrive avec le module ${s.module}.')));
@@ -335,14 +348,15 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                   child: Icon(s.icon, color: StockColors.teal),
                 ),
                 const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(color: const Color(0xFFF0F2EF), borderRadius: BorderRadius.circular(99)),
-                  child: const Text(
-                    'BIENTÔT',
-                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: StockColors.muted),
+                if (_screenFor(s) == null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(color: const Color(0xFFF0F2EF), borderRadius: BorderRadius.circular(99)),
+                    child: const Text(
+                      'BIENTÔT',
+                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: StockColors.muted),
+                    ),
                   ),
-                ),
               ],
             ),
             const Spacer(),
