@@ -877,3 +877,206 @@ class StockDelivery {
     );
   }
 }
+
+// --- Matériel sur site et transferts (M5) ------------------------------------------------------
+
+/// Un bâtiment et le matériel (non consommable) qu'il a sur place.
+class StockSite {
+  final String farmId;
+  final String farmName;
+  final int itemsCount;
+  final double units;
+
+  StockSite({required this.farmId, required this.farmName, this.itemsCount = 0, this.units = 0});
+
+  factory StockSite.fromMap(Map<String, dynamic> m) => StockSite(
+    farmId: m['farmId'] as String,
+    farmName: m['farmName'] as String? ?? '?',
+    itemsCount: (m['itemsCount'] as num?)?.toInt() ?? 0,
+    units: _d(m['units']),
+  );
+}
+
+/// Matériel présent dans un bâtiment (par article et n° de lot).
+class StockSiteItem {
+  final String farmId;
+  final String farmName;
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final String? photoFileId;
+  final String categoryIcon;
+  final String lotNumber;
+  final double quantity;
+
+  StockSiteItem({
+    required this.farmId,
+    required this.farmName,
+    required this.itemId,
+    required this.itemName,
+    required this.unit,
+    this.photoFileId,
+    this.categoryIcon = '📦',
+    required this.lotNumber,
+    required this.quantity,
+  });
+
+  bool get noLot => lotNumber == 'SANS-LOT';
+
+  factory StockSiteItem.fromMap(Map<String, dynamic> m) => StockSiteItem(
+    farmId: m['farmId'] as String? ?? '',
+    farmName: m['farmName'] as String? ?? '?',
+    itemId: m['itemId'] as String? ?? '',
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    photoFileId: m['photoFileId'] as String?,
+    categoryIcon: m['categoryIcon'] as String? ?? '📦',
+    lotNumber: m['lotNumber'] as String? ?? 'SANS-LOT',
+    quantity: _d(m['quantity']),
+  );
+}
+
+/// Une ligne du journal du matériel d'un bâtiment.
+class StockSiteEntry {
+  final String id;
+  final String itemName;
+  final String unit;
+  final String lotNumber;
+  final String type; // inventaire | livraison | retour_livraison | transfert_sortie | transfert_entree | retour_magasin
+  final double delta;
+  final double before;
+  final double after;
+  final String? ref;
+  final String? note;
+  final String by;
+  final DateTime? at;
+
+  StockSiteEntry({
+    required this.id,
+    required this.itemName,
+    required this.unit,
+    required this.lotNumber,
+    required this.type,
+    required this.delta,
+    required this.before,
+    required this.after,
+    this.ref,
+    this.note,
+    this.by = '',
+    this.at,
+  });
+
+  String get label => switch (type) {
+    'inventaire' => 'Inventaire',
+    'livraison' => 'Livraison reçue',
+    'retour_livraison' => 'Retour d\'une livraison',
+    'transfert_sortie' => 'Transfert vers un bâtiment',
+    'transfert_entree' => 'Transfert reçu',
+    'retour_magasin' => 'Retour au magasin',
+    _ => type,
+  };
+
+  factory StockSiteEntry.fromMap(Map<String, dynamic> m) => StockSiteEntry(
+    id: m['_id'] as String,
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    lotNumber: m['lotNumber'] as String? ?? 'SANS-LOT',
+    type: m['type'] as String? ?? '',
+    delta: _d(m['delta']),
+    before: _d(m['before']),
+    after: _d(m['after']),
+    ref: m['ref'] as String?,
+    note: m['note'] as String?,
+    by: m['by'] as String? ?? '',
+    at: stockDate(m['at']),
+  );
+}
+
+/// Transfert de matériel : d'un bâtiment vers un autre (to_farm) ou retour au magasin (to_store).
+class StockTransfer {
+  final String id;
+  final String number;
+  final String kind;
+  final String fromFarmId;
+  final String fromFarmName;
+  final String? toFarmName;
+  final String? toLocationName;
+  final String itemName;
+  final String unit;
+  final String categoryIcon;
+  final String? photoFileId;
+  final String lotNumber;
+  final double quantity;
+  final String? driverName;
+  final String? reason;
+  final String status; // in_transit | received
+  final String createdBy;
+  final DateTime? createdAt;
+  final double? receivedQuantity;
+  final String? receivedState;
+  final String? receivedNote;
+  final String? receivedBy;
+  final DateTime? receivedAt;
+  final double gap;
+
+  StockTransfer({
+    required this.id,
+    required this.number,
+    required this.kind,
+    required this.fromFarmId,
+    required this.fromFarmName,
+    this.toFarmName,
+    this.toLocationName,
+    required this.itemName,
+    required this.unit,
+    this.categoryIcon = '📦',
+    this.photoFileId,
+    required this.lotNumber,
+    required this.quantity,
+    this.driverName,
+    this.reason,
+    required this.status,
+    this.createdBy = '',
+    this.createdAt,
+    this.receivedQuantity,
+    this.receivedState,
+    this.receivedNote,
+    this.receivedBy,
+    this.receivedAt,
+    this.gap = 0,
+  });
+
+  bool get toStore => kind == 'to_store';
+  bool get inTransit => status == 'in_transit';
+  String get destination => toStore ? (toLocationName ?? '?') : (toFarmName ?? '?');
+
+  factory StockTransfer.fromMap(Map<String, dynamic> m) {
+    final r = m['received'] == null ? null : Map<String, dynamic>.from(m['received']);
+    return StockTransfer(
+      id: m['_id'] as String,
+      number: m['number'] as String? ?? '?',
+      kind: m['kind'] as String? ?? 'to_farm',
+      fromFarmId: m['fromFarmId'] as String? ?? '',
+      fromFarmName: m['fromFarmName'] as String? ?? '?',
+      toFarmName: m['toFarmName'] as String?,
+      toLocationName: m['toLocationName'] as String?,
+      itemName: m['itemName'] as String? ?? '?',
+      unit: m['unit'] as String? ?? '',
+      categoryIcon: m['categoryIcon'] as String? ?? '📦',
+      photoFileId: m['photoFileId'] as String?,
+      lotNumber: m['lotNumber'] as String? ?? 'SANS-LOT',
+      quantity: _d(m['quantity']),
+      driverName: m['driverName'] as String?,
+      reason: m['reason'] as String?,
+      status: m['status'] as String? ?? 'in_transit',
+      createdBy: m['createdBy'] as String? ?? '',
+      createdAt: stockDate(m['createdAt']),
+      receivedQuantity: r == null ? null : _d(r['quantity']),
+      receivedState: r?['state'] as String?,
+      receivedNote: r?['note'] as String?,
+      receivedBy: r?['by'] as String?,
+      receivedAt: r == null ? null : stockDate(r['at']),
+      gap: _d(m['gap']),
+    );
+  }
+}

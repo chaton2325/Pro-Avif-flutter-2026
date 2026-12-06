@@ -169,6 +169,91 @@ class StockService {
         Map<String, dynamic>.from(await _post('/deliveries/$id/return', {'quantity': quantity, 'reason': reason})),
       );
 
+  // --- Matériel sur site et transferts (M5) -----------------------------------------------
+  Future<List<StockSite>> sites() async => _list(await _get('/sites')).map(StockSite.fromMap).toList();
+
+  Future<List<StockSiteItem>> siteItems(String farmId) async =>
+      _list(Map<String, dynamic>.from(await _get('/sites/$farmId'))['items']).map(StockSiteItem.fromMap).toList();
+
+  Future<(int, List<StockSiteEntry>)> siteJournal(String farmId, {int skip = 0, int limit = 30}) async {
+    final res = Map<String, dynamic>.from(await _get('/sites/$farmId/journal', {'skip': '$skip', 'limit': '$limit'}));
+    return ((res['total'] as num).toInt(), _list(res['items']).map(StockSiteEntry.fromMap).toList());
+  }
+
+  /// Où se trouve ce matériel dans les bâtiments.
+  Future<List<StockSiteItem>> itemSites(String itemId) async =>
+      _list(await _get('/items/$itemId/sites')).map(StockSiteItem.fromMap).toList();
+
+  /// Inventaire de départ : la quantité saisie remplace celle du bâtiment.
+  Future<void> setSiteInventory(
+    String farmId, {
+    required String itemId,
+    String? lotNumber,
+    required double quantity,
+    String? note,
+  }) =>
+      _post('/sites/$farmId/inventory', {'itemId': itemId, 'lotNumber': lotNumber, 'quantity': quantity, 'note': note});
+
+  Future<(int, Map<String, int>, List<StockTransfer>)> transfers({
+    String? status,
+    String? farmId,
+    int skip = 0,
+    int limit = 30,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _get('/transfers', {
+        if (status != null) 'status': status,
+        if (farmId != null) 'farmId': farmId,
+        'skip': '$skip',
+        'limit': '$limit',
+      }),
+    );
+    return (
+      (res['total'] as num).toInt(),
+      Map<String, dynamic>.from(res['counts']).map((k, v) => MapEntry(k, (v as num).toInt())),
+      _list(res['items']).map(StockTransfer.fromMap).toList(),
+    );
+  }
+
+  Future<StockTransfer> transfer(String id) async =>
+      StockTransfer.fromMap(Map<String, dynamic>.from(await _get('/transfers/$id')));
+
+  /// Matériel qui quitte un bâtiment : vers un autre bâtiment (toFarmId) ou retour au magasin (toLocationId).
+  Future<StockTransfer> createTransfer({
+    required String fromFarmId,
+    required String itemId,
+    String? lotNumber,
+    required double quantity,
+    String? toFarmId,
+    String? toLocationId,
+    String? driverId,
+    String? reason,
+  }) async => StockTransfer.fromMap(
+    Map<String, dynamic>.from(
+      await _post('/transfers', {
+        'fromFarmId': fromFarmId,
+        'itemId': itemId,
+        'lotNumber': lotNumber,
+        'quantity': quantity,
+        'toFarmId': toFarmId,
+        'toLocationId': toLocationId,
+        'driverId': driverId,
+        'reason': reason,
+      }),
+    ),
+  );
+
+  Future<StockTransfer> receiveTransfer(
+    String id, {
+    required double quantity,
+    String state = 'bon',
+    String? note,
+  }) async => StockTransfer.fromMap(
+    Map<String, dynamic>.from(
+      await _post('/transfers/$id/receive', {'quantity': quantity, 'state': state, 'note': note}),
+    ),
+  );
+
   // --- Lieux de stockage ---------------------------------------------------------------
   Future<List<StockLocation>> locations({String? type, bool includeInactive = false}) async => _list(
     await _get('/locations', {if (type != null) 'type': type, if (includeInactive) 'includeInactive': 'true'}),

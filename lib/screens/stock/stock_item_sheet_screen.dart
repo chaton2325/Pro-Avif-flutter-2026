@@ -24,6 +24,7 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
   final _api = StockService.instance;
   StockItem? _item;
   List<StockLotPlace> _lots = [];
+  List<StockSiteItem> _sites = []; // matériel non consommable : où il est dans les bâtiments
   final List<StockMovement> _moves = [];
   int _movesTotal = 0;
   bool _loadingMore = false;
@@ -42,7 +43,10 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
       if (!mounted) return;
       final (item, lots) = r[0] as (StockItem, List<StockLotPlace>);
       final (total, moves) = r[1] as (int, List<StockMovement>);
+      final sites = item.consumable ? <StockSiteItem>[] : await _api.itemSites(widget.itemId);
+      if (!mounted) return;
       setState(() {
+        _sites = sites;
         _item = item;
         _lots = lots;
         _moves
@@ -148,6 +152,36 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
                         child: Text('Plus aucun lot en stock.', style: TextStyle(color: StockColors.muted)),
                       ),
                     for (final l in _lots) _lotRow(item, l),
+                    if (!item.consumable) ...[
+                      const SizedBox(height: 16),
+                      _title('Dans les bâtiments'),
+                      if (_sites.isEmpty)
+                        const Text('Aucun dans les bâtiments.', style: TextStyle(color: StockColors.muted)),
+                      for (final s in _sites)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: StockColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '🏠 ${s.farmName}${s.noLot ? '' : ' · lot ${s.lotNumber}'}',
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              Text(
+                                '${stockQty(s.quantity)} ${item.unit}',
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                     const SizedBox(height: 16),
                     _title('Mouvements ($_movesTotal)'),
                     _movesTable(item),

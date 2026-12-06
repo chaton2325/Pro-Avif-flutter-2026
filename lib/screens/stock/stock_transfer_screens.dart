@@ -1,0 +1,672 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../models/farm.dart';
+import '../../models/stock.dart';
+import '../../services/mongo_service.dart';
+import '../../services/stock_service.dart';
+import '../../utils/stock_colors.dart';
+import '../../widgets/blocking_loader.dart';
+import '../../widgets/stock_widgets.dart';
+import 'stock_settings_screen.dart' show showStockDriverSheet;
+
+/// Carte d'un transfert : article, départ → destination, chauffeur, état.
+Widget stockTransferCard(StockTransfer t, {VoidCallback? onTap}) {
+  final (tag, bg, fg) = t.inTransit
+      ? ('EN ROUTE', StockColors.warnTint, StockColors.warn)
+      : t.gap > 0
+      ? ('ÉCART', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
+      : ('REÇU', StockColors.okTint, StockColors.ok);
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: StockColors.border),
+          ),
+          child: Row(
+            children: [
+              StockPhoto(fileId: t.photoFileId, fallback: t.categoryIcon, size: 44),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${t.toStore ? '↩' : '⇄'} ${t.itemName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                    Text(
+                      [
+                        '${t.fromFarmName} → ${t.toStore ? '🏬 ' : ''}${t.destination}',
+                        if (t.createdAt != null) DateFormat('dd/MM').format(t.createdAt!),
+                        if (t.driverName != null) '🚚 ${t.driverName}',
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('${stockQty(t.quantity)} ${t.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  StockTag(tag, background: bg, foreground: fg),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Mouvement de matériel (maquette écran 23) : depuis un bâtiment, ↩ retour au magasin ou
+/// ⇄ vers un autre bâtiment. Le matériel quitte aussitôt le bâtiment et part « EN ROUTE ».
+class StockTransferFormScreen extends StatefulWidget {
+  final String? fromFarmId;
+  final bool isAdmin;
+
+  const StockTransferFormScreen({super.key, this.fromFarmId, this.isAdmin = false});
+
+  @override
+  State<StockTransferFormScreen> createState() => _StockTransferFormScreenState();
+}
+
+class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
+  final _api = StockService.instance;
+  final _qty = TextEditingController();
+  final _reason = TextEditingController();
+  bool _toStore = true;
+  List<Farm>? _farms;
+  List<StockLocation> _stores = [];
+  List<StockDriver> _drivers = [];
+  List<StockSiteItem>? _onSite;
+  late String? _fromId = widget.fromFarmId;
+  StockSiteItem? _what;
+  String? _toFarmId;
+  String? _toStoreId;
+  String? _driverId;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await Future.wait([MongoService().getFarms(), _api.locations(type: 'magasin'), _api.drivers()]);
+      if (!mounted) return;
+      setState(() {
+        _farms = (r[0] as List<Farm>).where((f) => f.id != null).toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        _stores = (r[1] as List<StockLocation>).where((l) => l.isActive).toList();
+        if (_stores.length == 1) _toStoreId = _stores.first.id;
+        _drivers = r[2] as List<StockDriver>;
+        _error = null;
+      });
+      if (_fromId != null) await _loadSite();
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  Future<void> _loadSite() async {
+    final id = _fromId;
+    if (id == null) return;
+    setState(() {
+      _onSite = null;
+      _what = null;
+    });
+    try {
+      final items = await _api.siteItems(id);
+      if (mounted && _fromId == id) {
+        setState(() {
+          _onSite = items;
+          if (items.length == 1) _what = items.first;
+        });
+      }
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  Future<void> _newDriver() async {
+    final created = await showStockDriverSheet(context);
+    if (created == null || !mounted) return;
+    setState(() {
+      _drivers.add(created);
+      _driverId = created.id;
+    });
+    stockSnack(context, 'Chauffeur « ${created.name} » créé', ok: true);
+  }
+
+  double? get _quantity => double.tryParse(_qty.text.trim().replaceAll(',', '.'));
+
+  String? get _qtyProblem {
+    final q = _quantity;
+    if (_what == null || _qty.text.trim().isEmpty) return null;
+    if (q == null || q <= 0) return 'Quantité invalide';
+    if (q > _what!.quantity) return 'Au plus ${stockQty(_what!.quantity)} ${_what!.unit} sur place';
+    return null;
+  }
+
+  bool get _ready =>
+      _fromId != null &&
+      _what != null &&
+      _quantity != null &&
+      _qtyProblem == null &&
+      (_toStore ? _toStoreId != null : _toFarmId != null);
+
+  Future<void> _submit() async {
+    if (!_ready) return;
+    try {
+      final t = await runBlocking(
+        context,
+        () => _api.createTransfer(
+          fromFarmId: _fromId!,
+          itemId: _what!.itemId,
+          lotNumber: _what!.noLot ? null : _what!.lotNumber,
+          quantity: _quantity!,
+          toFarmId: _toStore ? null : _toFarmId,
+          toLocationId: _toStore ? _toStoreId : null,
+          driverId: _driverId,
+          reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
+        ),
+      );
+      if (mounted) Navigator.pop(context, t);
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final farms = _farms;
+    return Scaffold(
+      backgroundColor: StockColors.surface,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: StockColors.ink,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Mouvement de matériel', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            Text('Retour sur stock / bâtiment → bâtiment', style: TextStyle(fontSize: 12, color: StockColors.muted)),
+          ],
+        ),
+      ),
+      body: _error != null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_error!, style: const TextStyle(color: Color(0xFF9B1C1C))),
+                  const SizedBox(height: 12),
+                  OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
+                ],
+              ),
+            )
+          : farms == null
+          ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              children: [
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('↩ Retour au magasin')),
+                    ButtonSegment(value: false, label: Text('⇄ Vers un bâtiment')),
+                  ],
+                  selected: {_toStore},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => setState(() => _toStore = v.first),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _fromId,
+                  isExpanded: true,
+                  decoration: stockInput('Depuis le bâtiment'),
+                  items: [for (final f in farms) DropdownMenuItem(value: f.id!, child: Text(f.name))],
+                  onChanged: (v) {
+                    setState(() {
+                      _fromId = v;
+                      if (_toFarmId == v) _toFarmId = null;
+                    });
+                    _loadSite();
+                  },
+                ),
+                if (_fromId != null) ...[const SizedBox(height: 14), _whatField()],
+                if (_what != null) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _qty,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setState(() {}),
+                    decoration: stockInput(
+                      'Quantité',
+                      suffix: _what!.unit,
+                      helper: '${stockQty(_what!.quantity)} ${_what!.unit} sur place',
+                    ).copyWith(errorText: _qtyProblem),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                if (_toStore)
+                  DropdownButtonFormField<String>(
+                    initialValue: _toStoreId,
+                    isExpanded: true,
+                    decoration: stockInput('Vers le magasin'),
+                    items: [for (final s in _stores) DropdownMenuItem(value: s.id, child: Text('🏬 ${s.name}'))],
+                    onChanged: (v) => setState(() => _toStoreId = v),
+                  )
+                else
+                  DropdownButtonFormField<String>(
+                    initialValue: _toFarmId,
+                    isExpanded: true,
+                    decoration: stockInput('Vers le bâtiment'),
+                    items: [
+                      for (final f in farms.where((f) => f.id != _fromId))
+                        DropdownMenuItem(value: f.id!, child: Text(f.name)),
+                    ],
+                    onChanged: (v) => setState(() => _toFarmId = v),
+                  ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String?>(
+                  initialValue: _driverId,
+                  isExpanded: true,
+                  decoration: stockInput('Chauffeur (facultatif)'),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('— Sans chauffeur —')),
+                    for (final d in _drivers) DropdownMenuItem<String?>(value: d.id, child: Text(d.name)),
+                  ],
+                  onChanged: (v) => setState(() => _driverId = v),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: StockColors.teal),
+                    onPressed: _newDriver,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Nouveau chauffeur'),
+                  ),
+                ),
+                TextField(
+                  controller: _reason,
+                  decoration: stockInput('Motif (facultatif)', hint: 'ex. fin de bande, panne…'),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _toStore
+                      ? 'Le matériel quitte le bâtiment tout de suite ; il rentre en stock quand le magasinier '
+                            'confirme son arrivée.'
+                      : 'Le matériel quitte le bâtiment tout de suite ; le bâtiment de destination confirme son '
+                            'arrivée.',
+                  style: const TextStyle(fontSize: 12, color: StockColors.muted, height: 1.35),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: StockColors.teal,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: _ready ? _submit : null,
+                  icon: const Icon(Icons.local_shipping_outlined),
+                  label: Text(_toStore ? 'Valider le retour' : 'Valider le transfert'),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _whatField() {
+    final items = _onSite;
+    if (items == null) return const Center(child: CircularProgressIndicator(color: StockColors.teal));
+    if (items.isEmpty) {
+      return const Text(
+        'Aucun matériel enregistré dans ce bâtiment (faites d\'abord son inventaire).',
+        style: TextStyle(color: StockColors.muted),
+      );
+    }
+    String key(StockSiteItem i) => '${i.itemId}|${i.lotNumber}';
+    return DropdownButtonFormField<String>(
+      initialValue: _what == null ? null : key(_what!),
+      isExpanded: true,
+      decoration: stockInput('Matériel'),
+      items: [
+        for (final i in items)
+          DropdownMenuItem(
+            value: key(i),
+            child: Text(
+              '${i.categoryIcon} ${i.itemName}${i.noLot ? '' : ' · ${i.lotNumber}'} · ${stockQty(i.quantity)} ${i.unit}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: (v) => setState(() {
+        _what = items.firstWhere((i) => key(i) == v);
+        _qty.clear();
+      }),
+    );
+  }
+}
+
+/// Détail d'un transfert et confirmation d'arrivée (maquette écran 24) : quantité reçue,
+/// état, remarque obligatoire en cas d'écart. Un retour au magasin rentre alors en stock.
+class StockTransferDetailScreen extends StatefulWidget {
+  final String transferId;
+  final bool canReceive;
+
+  const StockTransferDetailScreen({super.key, required this.transferId, this.canReceive = false});
+
+  @override
+  State<StockTransferDetailScreen> createState() => _StockTransferDetailScreenState();
+}
+
+class _StockTransferDetailScreenState extends State<StockTransferDetailScreen> {
+  final _api = StockService.instance;
+  final _qty = TextEditingController();
+  final _note = TextEditingController();
+  String _state = 'bon';
+  StockTransfer? _t;
+  bool _changed = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final t = await _api.transfer(widget.transferId);
+      if (!mounted) return;
+      setState(() {
+        _t = t;
+        _qty.text = stockQty(t.quantity);
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  double? get _received => double.tryParse(_qty.text.trim().replaceAll(',', '.'));
+
+  Future<void> _receive() async {
+    final t = _t!;
+    final q = _received;
+    String? problem;
+    if (q == null || q < 0) {
+      problem = 'Quantité invalide';
+    } else if (q > t.quantity) {
+      problem = 'Au plus ${stockQty(t.quantity)} ${t.unit} (envoyé)';
+    } else if ((q < t.quantity || _state != 'bon') && _note.text.trim().isEmpty) {
+      problem = 'Expliquez l\'écart ou l\'état dans la remarque';
+    }
+    if (problem != null) {
+      stockSnack(context, problem);
+      return;
+    }
+    try {
+      final res = await runBlocking(
+        context,
+        () => _api.receiveTransfer(
+          widget.transferId,
+          quantity: q!,
+          state: _state,
+          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+        ),
+      );
+      if (!mounted) return;
+      _changed = true;
+      setState(() => _t = res);
+      stockSnack(
+        context,
+        res.toStore ? 'Arrivée confirmée : le matériel est rentré en stock' : 'Arrivée confirmée',
+        ok: true,
+      );
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _t;
+    final fmt = DateFormat("dd/MM/yyyy 'à' HH:mm");
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.pop(context, _changed);
+      },
+      child: Scaffold(
+        backgroundColor: StockColors.surface,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          foregroundColor: StockColors.ink,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t?.number ?? 'Transfert', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+              if (t != null)
+                Text(
+                  t.toStore ? 'Retour au magasin' : 'Transfert entre bâtiments',
+                  style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                ),
+            ],
+          ),
+        ),
+        body: _error != null
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_error!, style: const TextStyle(color: Color(0xFF9B1C1C))),
+                    const SizedBox(height: 12),
+                    OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
+                  ],
+                ),
+              )
+            : t == null
+            ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                children: [
+                  _box(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            StockPhoto(fileId: t.photoFileId, fallback: t.categoryIcon, size: 56),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                t.itemName + (t.lotNumber == 'SANS-LOT' ? '' : ' · lot ${t.lotNumber}'),
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            Text(
+                              '${stockQty(t.quantity)} ${t.unit}',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: StockColors.tealDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 22),
+                        _line('Depuis', t.fromFarmName),
+                        _line('Vers', '${t.toStore ? '🏬 ' : ''}${t.destination}'),
+                        _line('Chauffeur', t.driverName ?? '—'),
+                        _line('Parti', '${t.createdAt == null ? '' : fmt.format(t.createdAt!)} par ${t.createdBy}'),
+                        if (t.reason != null) _line('Motif', t.reason!),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (!t.inTransit)
+                    _receivedBlock(t)
+                  else if (widget.canReceive)
+                    _receiveForm(t)
+                  else
+                    Text(
+                      t.toStore
+                          ? 'En attente de la confirmation du magasinier.'
+                          : 'En attente de la confirmation de ${t.destination}.',
+                      style: const TextStyle(color: StockColors.muted),
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _box({required Widget child, Color color = Colors.white, Color border = StockColors.border}) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: border),
+    ),
+    child: child,
+  );
+
+  Widget _line(String k, String v) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 84,
+          child: Text(k, style: const TextStyle(color: StockColors.muted, fontSize: 13)),
+        ),
+        Expanded(
+          child: Text(v, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+        ),
+      ],
+    ),
+  );
+
+  Widget _receiveForm(StockTransfer t) => _box(
+    color: StockColors.warnTint,
+    border: const Color(0xFFF1D28F),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          t.toStore ? 'Confirmer l\'arrivée au magasin' : 'Confirmer l\'arrivée à ${t.destination}',
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _qty,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => setState(() {}),
+          decoration: stockInput(
+            'Quantité reçue',
+            suffix: t.unit,
+            helper: 'Envoyé : ${stockQty(t.quantity)} ${t.unit}',
+          ).copyWith(fillColor: Colors.white, filled: true),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _state,
+          isExpanded: true,
+          decoration: stockInput('État à l\'arrivée').copyWith(fillColor: Colors.white, filled: true),
+          items: [for (final e in stockArrivalStates.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+          onChanged: (v) => setState(() => _state = v ?? 'bon'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _note,
+          maxLines: 2,
+          decoration: stockInput(
+            'Remarque',
+            hint: 'ex. 1 pulvérisateur en panne…',
+          ).copyWith(fillColor: Colors.white, filled: true),
+        ),
+        if ((_received ?? t.quantity) < t.quantity) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Écart de ${stockQty(t.quantity - (_received ?? t.quantity))} ${t.unit} : il sera signalé.',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF9B1C1C)),
+          ),
+        ],
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: StockColors.teal,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: _receive,
+          icon: const Icon(Icons.check_circle_outline_rounded),
+          label: const Text('Confirmer la réception'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _receivedBlock(StockTransfer t) {
+    final fmt = DateFormat("dd/MM/yyyy 'à' HH:mm");
+    final gap = t.gap > 0;
+    return _box(
+      color: gap ? const Color(0xFFFBE9E9) : StockColors.okTint,
+      border: gap ? const Color(0xFFF0C4C4) : const Color(0xFFBFD8C5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            gap
+                ? 'Reçu avec un écart de ${stockQty(t.gap)} ${t.unit}'
+                : (t.toStore ? 'Rentré en stock' : 'Reçu au bâtiment'),
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 15,
+              color: gap ? const Color(0xFF9B1C1C) : StockColors.ok,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _line('Reçu', '${stockQty(t.receivedQuantity ?? 0)} ${t.unit}'),
+          _line('État', stockArrivalStates[t.receivedState] ?? t.receivedState ?? '?'),
+          _line('Par', '${t.receivedBy ?? '?'}${t.receivedAt == null ? '' : ' le ${fmt.format(t.receivedAt!)}'}'),
+          if (t.receivedNote != null) _line('Remarque', t.receivedNote!),
+        ],
+      ),
+    );
+  }
+}

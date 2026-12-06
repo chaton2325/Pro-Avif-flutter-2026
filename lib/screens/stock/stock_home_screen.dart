@@ -6,6 +6,7 @@ import '../../utils/stock_colors.dart';
 import 'stock_settings_screen.dart';
 import 'stock_catalog_screen.dart';
 import 'stock_deliveries_screen.dart';
+import 'stock_material_screen.dart';
 import 'stock_fridges_screen.dart';
 import 'stock_receptions_screen.dart';
 
@@ -35,7 +36,10 @@ const _spaces = [
     'stock.livrer',
     'stock.recevoir',
   ], 'M4'),
-  _StockSpace('Matériel', 'Retours et transferts entre bâtiments', Icons.swap_horiz_rounded, ['stock.livrer'], 'M5'),
+  _StockSpace('Matériel', 'Dans les bâtiments, retours et transferts', Icons.swap_horiz_rounded, [
+    'stock.livrer',
+    'stock.recevoir',
+  ], 'M5'),
   _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
     'stock.temperatures',
     'stock.voir',
@@ -115,6 +119,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     'M2' => StockReceptionsScreen(isAdmin: widget.isAdmin),
     'M3' => StockCatalogScreen(isAdmin: widget.isAdmin),
     'M4' => StockDeliveriesScreen(isAdmin: widget.isAdmin),
+    'M5' => StockMaterialScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
     _ => null,
   };
