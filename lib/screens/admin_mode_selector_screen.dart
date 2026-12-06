@@ -8,6 +8,8 @@ import 'access_home_screen.dart';
 import '../widgets/access_widgets.dart' show AccessBetaBadge;
 import '../utils/access_colors.dart';
 import 'login_screen.dart';
+import 'stock/stock_home_screen.dart';
+import '../utils/stock_colors.dart';
 
 /// Premier écran après connexion admin : au lieu de retomber directement dans l'immense
 /// tableau de bord Fermes (utilisateurs, pesées, analyses, licence...), l'admin choisit
@@ -59,6 +61,13 @@ class AdminModeSelectorScreen extends StatelessWidget {
         badge: const AccessBetaBadge(),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccessHomeScreen())),
       ),
+      _ModeCard(
+        icon: Icons.inventory_2_rounded,
+        color: StockColors.teal,
+        title: 'Stock matériel',
+        subtitle: 'Vaccins, médicaments, matériel, frigos',
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockHomeScreen(isAdmin: true))),
+      ),
     ];
 
     return Scaffold(
@@ -67,46 +76,48 @@ class AdminModeSelectorScreen extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        icon: Icon(Icons.logout, color: Colors.grey.shade400),
-                        onPressed: () => _logout(context),
-                        tooltip: 'Déconnexion',
-                      ),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: Colors.orange.shade50, shape: BoxShape.circle),
-                    child: ClipOval(
-                      child: Image.asset('assets/images/logo.png', width: 48, height: 48, fit: BoxFit.cover),
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          icon: Icon(Icons.logout, color: Colors.grey.shade400),
+                          onPressed: () => _logout(context),
+                          tooltip: 'Déconnexion',
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text('Bonjour, $adminName', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 19)),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Que voulez-vous gérer aujourd\'hui ?',
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 22),
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 14,
-                    childAspectRatio: 0.92,
-                    children: cards,
-                  ),
-                ],
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(color: Colors.orange.shade50, shape: BoxShape.circle),
+                      child: ClipOval(
+                        child: Image.asset('assets/images/logo.png', width: 48, height: 48, fit: BoxFit.cover),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text('Bonjour, $adminName', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 19)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Que voulez-vous gérer aujourd\'hui ?',
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                    ),
+                    const SizedBox(height: 22),
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 14,
+                      childAspectRatio: 0.92,
+                      children: cards,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

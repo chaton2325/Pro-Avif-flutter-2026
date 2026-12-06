@@ -11,11 +11,12 @@ import 'daily_report_home_screen.dart';
 import 'egg_shipment_history_screen.dart';
 import 'inventory_history_screen.dart';
 import 'login_screen.dart';
+import 'stock/stock_home_screen.dart';
 import 'user_dashboard.dart';
 import 'validator_overview_screen.dart';
 
 /// Les espaces qu'un compte de ferme peut ouvrir depuis son accueil.
-enum HomeDestination { pesees, rapport, suivi, expeditions, inventaires }
+enum HomeDestination { pesees, rapport, suivi, expeditions, inventaires, stock }
 
 /// Accueil d'un compte de ferme, construit à partir de ses permissions (module « Accès &
 /// permissions ») : une carte par espace autorisé, rien d'autre. Il écoute
@@ -49,6 +50,7 @@ class ModuleChoiceScreen extends StatefulWidget {
       if (ps.canAny(['rj.valider', 'rj.suivi'], fallback: isValidateur)) HomeDestination.suivi,
       if (ps.can('rj.expeditions.valider')) HomeDestination.expeditions,
       if (ps.can('rj.inventaire.valider')) HomeDestination.inventaires,
+      if (ps.canAny(stockPermissionKeys)) HomeDestination.stock,
     ];
   }
 
@@ -172,6 +174,14 @@ class _ModuleChoiceScreenState extends State<ModuleChoiceScreen> {
             (farmName) =>
                 InventoryHistoryScreen(farmName: farmName, isAdmin: true, initialFilter: 'en_attente_validation'),
           ),
+        );
+      case HomeDestination.stock:
+        return DailyReportMenuTile(
+          icon: Icons.inventory_2_outlined,
+          color: const Color(0xFF0E7490),
+          title: 'Stock matériel',
+          subtitle: 'Vaccins, médicaments, matériel, frigos',
+          onTap: () => _push(const StockHomeScreen()),
         );
     }
   }

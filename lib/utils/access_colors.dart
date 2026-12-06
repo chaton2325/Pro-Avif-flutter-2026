@@ -29,6 +29,7 @@ class AccessColors {
     'pesees': AppPalette(Color(0xFF2457A6), Color(0xFFE7EEF9), Color(0xFF1B4482), Icons.monitor_weight_rounded),
     'rj': AppPalette(Color(0xFFB4540F), Color(0xFFFDEEE1), Color(0xFF8A3A00), Icons.assignment_rounded),
     'usine': AppPalette(Color(0xFF1F6B3A), Color(0xFFE8F1EA), Color(0xFF15502B), Icons.factory_rounded),
+    'stock': AppPalette(Color(0xFF0E7490), Color(0xFFE0F2F7), Color(0xFF0B4F63), Icons.inventory_2_rounded),
     'admin': AppPalette(Color(0xFF3D4842), Color(0xFFECEFEC), Color(0xFF16201A), Icons.admin_panel_settings_rounded),
   };
 }

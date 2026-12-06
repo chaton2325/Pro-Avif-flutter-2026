@@ -13,6 +13,7 @@ import 'login_screen.dart';
 import 'usine_home_screen.dart';
 import 'daily_report_validator_home_screen.dart';
 import 'user_dashboard.dart';
+import 'stock/stock_home_screen.dart';
 
 /// Écran de choix de module pour un utilisateur usine qui a plusieurs espaces :
 /// - Usine Aliment (modules production, stock, livraisons...)
@@ -39,7 +40,8 @@ class UsineModuleChoiceScreen extends StatefulWidget {
   static int spacesFor(UsineUser user) =>
       (user.modules.contains('usine') ? 1 : 0) +
       (user.modules.contains('validations_expeditions') ? 1 : 0) +
-      (hasPesees() ? 1 : 0);
+      (hasPesees() ? 1 : 0) +
+      (PermissionService.instance.canAny(stockPermissionKeys) ? 1 : 0);
 
   @override
   State<UsineModuleChoiceScreen> createState() => _UsineModuleChoiceScreenState();
@@ -301,6 +303,20 @@ class _UsineModuleChoiceScreenState extends State<UsineModuleChoiceScreen> {
                             tag: 'PESÉES',
                             onTap: () => _openPesees(context),
                           ),
+                        if (_perms.canAny(stockPermissionKeys)) ...[
+                          const SizedBox(height: 16),
+                          DailyReportMenuTile(
+                            icon: Icons.inventory_2_outlined,
+                            color: const Color(0xFF0E7490),
+                            title: 'Stock matériel',
+                            subtitle: 'Vaccins, médicaments, matériel, frigos',
+                            tag: 'STOCK',
+                            onTap: () async {
+                              await Navigator.push(context, MaterialPageRoute(builder: (_) => const StockHomeScreen()));
+                              _perms.refresh();
+                            },
+                          ),
+                        ],
                       ],
                     ),
                   ),
