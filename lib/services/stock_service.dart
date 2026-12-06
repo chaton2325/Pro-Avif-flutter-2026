@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import '../models/stock.dart';
 import 'mongo_service.dart';
 
@@ -436,10 +437,78 @@ class StockService {
   }
 
   /// Mouvements de l'article (du plus récent au plus ancien) avec le solde après chacun.
-  Future<(int total, List<StockMovement> items)> itemMovements(String id, {int skip = 0, int limit = 30}) async {
-    final res = Map<String, dynamic>.from(await _get('/items/$id/movements', {'skip': '$skip', 'limit': '$limit'}));
-    return ((res['total'] as num).toInt(), _list(res['items']).map(StockMovement.fromMap).toList());
+  Future<(int total, List<StockMovement> items)> itemMovements(
+    String id, {
+    int skip = 0,
+    int limit = 30,
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final (total, items, _, _) = await itemMovementsPeriod(id, skip: skip, limit: limit, from: from, to: to);
+    return (total, items);
   }
+
+  /// Mouvements d'une période (dates incluses) avec le stock au début (opening, connu sur la
+  /// dernière page) et à la fin (closing) de la période.
+  Future<(int total, List<StockMovement> items, double? opening, double closing)> itemMovementsPeriod(
+    String id, {
+    int skip = 0,
+    int limit = 30,
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    String d(DateTime x) => DateFormat('yyyy-MM-dd').format(x);
+    final res = Map<String, dynamic>.from(
+      await _get('/items/$id/movements', {
+        'skip': '$skip',
+        'limit': '$limit',
+        if (from != null) 'dateFrom': d(from),
+        if (to != null) 'dateTo': d(to),
+      }),
+    );
+    return (
+      (res['total'] as num).toInt(),
+      _list(res['items']).map(StockMovement.fromMap).toList(),
+      (res['opening'] as num?)?.toDouble(),
+      (res['closing'] as num? ?? 0).toDouble(),
+    );
+  }
+
+  // --- Suivi et alertes (M8) -----------------------------------------------------------------
+  Future<(Map<String, int>, List<StockAlert>)> alerts() async {
+    final res = Map<String, dynamic>.from(await _get('/alerts'));
+    return (
+      Map<String, dynamic>.from(res['counts']).map((k, v) => MapEntry(k, (v as num).toInt())),
+      _list(res['items']).map(StockAlert.fromMap).toList(),
+    );
+  }
+
+  Future<(int, Map<String, int>, List<StockLotUsage>)> lotsUsage({
+    String? categoryId,
+    String? itemId,
+    String? state,
+    int skip = 0,
+    int limit = 50,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _get('/lots-usage', {
+        if (categoryId != null) 'categoryId': categoryId,
+        if (itemId != null) 'itemId': itemId,
+        if (state != null) 'state': state,
+        'skip': '$skip',
+        'limit': '$limit',
+      }),
+    );
+    return (
+      (res['total'] as num).toInt(),
+      Map<String, dynamic>.from(res['counts']).map((k, v) => MapEntry(k, (v as num).toInt())),
+      _list(res['items']).map(StockLotUsage.fromMap).toList(),
+    );
+  }
+
+  Future<StockLotUsage> lotDetail(String itemId, String lotNumber) async => StockLotUsage.fromMap(
+    Map<String, dynamic>.from(await _get('/lots-usage/detail', {'itemId': itemId, 'lotNumber': lotNumber})),
+  );
 
   /// Déplace tout ou partie d'un lot vers un autre lieu (stock total inchangé).
   Future<void> moveLot({required String lotId, required String toLocationId, required double quantity, String? note}) =>

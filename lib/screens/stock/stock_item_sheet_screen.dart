@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/stock.dart';
+import '../../services/stock_export_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
+import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_move_sheet.dart';
 
 /// Fiche de stock d'un article (maquette écran 12) : photo, stock total, seuil, les lots lieu
 /// par lieu (avec « Déplacer »), puis tous les mouvements du plus récent au plus ancien avec
-/// le solde après chacun.
+/// le solde après chacun — filtrables par période et exportables en PDF / Excel (stock.suivi).
 class StockItemSheetScreen extends StatefulWidget {
   final String itemId;
   final bool canMove;
+  final bool canExport;
 
-  const StockItemSheetScreen({super.key, required this.itemId, this.canMove = false});
+  const StockItemSheetScreen({super.key, required this.itemId, this.canMove = false, this.canExport = false});
 
   @override
   State<StockItemSheetScreen> createState() => _StockItemSheetScreenState();
@@ -29,6 +32,8 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
   int _movesTotal = 0;
   bool _loadingMore = false;
   bool _changed = false;
+  DateTime? _from; // période affichée (null = sans limite)
+  DateTime? _to;
   String? _error;
 
   @override
@@ -39,7 +44,10 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await Future.wait([_api.itemSheet(widget.itemId), _api.itemMovements(widget.itemId, limit: _page)]);
+      final r = await Future.wait([
+        _api.itemSheet(widget.itemId),
+        _api.itemMovements(widget.itemId, limit: _page, from: _from, to: _to),
+      ]);
       if (!mounted) return;
       final (item, lots) = r[0] as (StockItem, List<StockLotPlace>);
       final (total, moves) = r[1] as (int, List<StockMovement>);
@@ -64,7 +72,13 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
     if (_loadingMore) return; // pas de double chargement
     setState(() => _loadingMore = true);
     try {
-      final (total, moves) = await _api.itemMovements(widget.itemId, skip: _moves.length, limit: _page);
+      final (total, moves) = await _api.itemMovements(
+        widget.itemId,
+        skip: _moves.length,
+        limit: _page,
+        from: _from,
+        to: _to,
+      );
       if (mounted) {
         setState(() {
           _moves.addAll(moves);
@@ -75,6 +89,107 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
       if (mounted) stockSnack(context, e.toString());
     } finally {
       if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  String get _periodText {
+    final f = DateFormat('dd/MM/yyyy');
+    if (_from == null && _to == null) return 'Toute la période';
+    if (_from == null) return "Jusqu'au ${f.format(_to!)}";
+    if (_to == null) return 'Depuis le ${f.format(_from!)}';
+    return 'Du ${f.format(_from!)} au ${f.format(_to!)}';
+  }
+
+  Future<void> _pickPeriod() async {
+    final now = DateTime.now();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: StockColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 6),
+              child: Text('Filtrer la période', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            for (final (k, label) in [
+              ('month', 'Ce mois-ci'),
+              ('last', 'Le mois dernier'),
+              ('30', '30 derniers jours'),
+              ('custom', 'Choisir les dates…'),
+              ('all', 'Toute la période'),
+            ])
+              ListTile(title: Text(label), onTap: () => Navigator.pop(c, k)),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    DateTime? from, to;
+    switch (choice) {
+      case 'month':
+        from = DateTime(now.year, now.month);
+        to = now;
+      case 'last':
+        from = DateTime(now.year, now.month - 1);
+        to = DateTime(now.year, now.month, 0);
+      case '30':
+        from = now.subtract(const Duration(days: 29));
+        to = now;
+      case 'custom':
+        final r = await showDateRangePicker(
+          context: context,
+          firstDate: DateTime(2024),
+          lastDate: now,
+          initialDateRange: _from != null && _to != null ? DateTimeRange(start: _from!, end: _to!) : null,
+        );
+        if (r == null) return;
+        from = r.start;
+        to = r.end;
+    }
+    setState(() {
+      _from = from;
+      _to = to;
+      _moves.clear();
+      _movesTotal = 0;
+    });
+    _load();
+  }
+
+  Future<void> _export(String format) async {
+    final item = _item!;
+    try {
+      await runBlocking(context, () async {
+        final (_, moves, opening, closing) = await _api.itemMovementsPeriod(
+          widget.itemId,
+          limit: 2000,
+          from: _from,
+          to: _to,
+        );
+        if (format == 'pdf') {
+          await StockExportService.exportPdf(
+            item: item,
+            movements: moves,
+            opening: opening,
+            closing: closing,
+            from: _from,
+            to: _to,
+          );
+        } else {
+          await StockExportService.exportExcel(
+            item: item,
+            movements: moves,
+            opening: opening,
+            closing: closing,
+            from: _from,
+            to: _to,
+          );
+        }
+      });
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
     }
   }
 
@@ -123,6 +238,24 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
                 ),
             ],
           ),
+          actions: [
+            IconButton(
+              tooltip: 'Filtrer la période',
+              icon: Icon(Icons.date_range_rounded, color: _from != null || _to != null ? StockColors.teal : null),
+              onPressed: item == null ? null : _pickPeriod,
+            ),
+            if (widget.canExport)
+              PopupMenuButton<String>(
+                tooltip: 'Exporter',
+                icon: const Icon(Icons.ios_share_rounded),
+                enabled: item != null,
+                onSelected: _export,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'pdf', child: Text('Exporter en PDF')),
+                  PopupMenuItem(value: 'xlsx', child: Text('Exporter en Excel')),
+                ],
+              ),
+          ],
         ),
         body: _error != null
             ? Center(
@@ -184,6 +317,21 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
                     ],
                     const SizedBox(height: 16),
                     _title('Mouvements ($_movesTotal)'),
+                    if (_from != null || _to != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InputChip(
+                          label: Text(_periodText),
+                          onPressed: _pickPeriod,
+                          onDeleted: () {
+                            setState(() {
+                              _from = null;
+                              _to = null;
+                            });
+                            _load();
+                          },
+                        ),
+                      ),
                     _movesTable(item),
                   ],
                 ),

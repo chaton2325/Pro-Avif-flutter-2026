@@ -83,7 +83,11 @@ class _StockCatalogScreenState extends State<StockCatalogScreen> with SingleTick
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => StockItemSheetScreen(itemId: i.id, canMove: _canMove),
+        builder: (_) => StockItemSheetScreen(
+          itemId: i.id,
+          canMove: _canMove,
+          canExport: widget.isAdmin || PermissionService.instance.can('stock.suivi'),
+        ),
       ),
     );
     if (changed == true && mounted) _loadAll();

@@ -1225,3 +1225,137 @@ class StockNeed {
     );
   }
 }
+
+// --- Suivi et alertes (M8) -----------------------------------------------------------------------
+
+/// Alerte calculée par le serveur ; [targetKind] dit quoi ouvrir : item | location | delivery | transfer.
+class StockAlert {
+  final String key;
+  final String type; // low | expired | expiry | to_check | gap | late | unused
+  final int severity; // 3 urgent, 2 important, 1 à surveiller
+  final String title;
+  final String detail;
+  final DateTime? at;
+  final String targetKind;
+  final String targetId;
+
+  StockAlert({
+    required this.key,
+    required this.type,
+    required this.severity,
+    required this.title,
+    required this.detail,
+    this.at,
+    required this.targetKind,
+    required this.targetId,
+  });
+
+  String get icon => switch (type) {
+    'low' => '📉',
+    'expired' => '⛔',
+    'expiry' => '⏳',
+    'to_check' => '🌡',
+    'gap' => '⚠',
+    'late' => '🚚',
+    _ => '💤',
+  };
+
+  factory StockAlert.fromMap(Map<String, dynamic> m) {
+    final t = Map<String, dynamic>.from(m['target'] ?? {});
+    return StockAlert(
+      key: m['key'] as String? ?? '',
+      type: m['type'] as String? ?? '',
+      severity: (m['severity'] as num?)?.toInt() ?? 1,
+      title: m['title'] as String? ?? '',
+      detail: m['detail'] as String? ?? '',
+      at: stockDate(m['at']),
+      targetKind: t['kind'] as String? ?? '',
+      targetId: t['id'] as String? ?? '',
+    );
+  }
+}
+
+/// Un pas du parcours d'un lot.
+class StockLotStep {
+  final String type;
+  final double quantity;
+  final DateTime? at;
+  final String? by;
+  final String? note;
+  final String? fromLocationName;
+  final String? toLocationName;
+  final String? farmName;
+
+  StockLotStep({
+    required this.type,
+    required this.quantity,
+    this.at,
+    this.by,
+    this.note,
+    this.fromLocationName,
+    this.toLocationName,
+    this.farmName,
+  });
+
+  factory StockLotStep.fromMap(Map<String, dynamic> m) => StockLotStep(
+    type: m['type'] as String? ?? '',
+    quantity: _d(m['quantity']),
+    at: stockDate(m['at']),
+    by: m['by'] as String?,
+    note: m['note'] as String?,
+    fromLocationName: m['fromLocationName'] as String?,
+    toLocationName: m['toLocationName'] as String?,
+    farmName: m['farmName'] as String?,
+  );
+}
+
+/// Utilisation d'un lot (article + n° de lot) : reçu, utilisé (livré − retours), restant.
+class StockLotUsage {
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final String? photoFileId;
+  final String lotNumber;
+  final String? expiryDate;
+  final double received;
+  final double used;
+  final double remaining;
+  final List<String> farms;
+  final String state; // in_stock | empty | expired
+  final List<(String, double)> perFarm;
+  final List<StockLotStep> path;
+
+  StockLotUsage({
+    required this.itemId,
+    required this.itemName,
+    required this.unit,
+    this.photoFileId,
+    required this.lotNumber,
+    this.expiryDate,
+    this.received = 0,
+    this.used = 0,
+    this.remaining = 0,
+    this.farms = const [],
+    this.state = 'in_stock',
+    this.perFarm = const [],
+    this.path = const [],
+  });
+
+  factory StockLotUsage.fromMap(Map<String, dynamic> m) => StockLotUsage(
+    itemId: m['itemId'] as String? ?? '',
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    photoFileId: m['photoFileId'] as String?,
+    lotNumber: m['lotNumber'] as String? ?? '?',
+    expiryDate: m['expiryDate'] as String?,
+    received: _d(m['received']),
+    used: _d(m['used']),
+    remaining: _d(m['remaining']),
+    farms: [for (final f in (m['farms'] as List? ?? [])) f.toString()],
+    state: m['state'] as String? ?? 'in_stock',
+    perFarm: [
+      for (final f in (m['perFarm'] as List? ?? [])) ((f as Map)['farmName']?.toString() ?? '?', _d(f['quantity'])),
+    ],
+    path: [for (final p in (m['path'] as List? ?? [])) StockLotStep.fromMap(Map<String, dynamic>.from(p))],
+  );
+}
