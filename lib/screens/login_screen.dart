@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/usine.dart';
 import '../models/usine_user.dart';
 import '../services/mongo_service.dart';
+import '../services/permission_service.dart';
 import 'admin_mode_selector_screen.dart';
 import 'blocked_screen.dart';
 import 'daily_report_validator_home_screen.dart';
@@ -22,14 +23,21 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _isLoading = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // Retour à la connexion = plus de compte connecté : on arrête le suivi des permissions.
+    // Après la première image : stop() prévient les écrans encore à l'écoute, ce qui ne
+    // doit pas arriver pendant la construction de cet écran.
+    WidgetsBinding.instance.addPostFrameCallback((_) => PermissionService.instance.stop());
+  }
+
   void _login() async {
     final mongoService = MongoService();
     if (!mongoService.isConnected) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Erreur de connexion : ${mongoService.connectionError ?? "Base de données non joignable"}',
-          ),
+          content: Text('Erreur de connexion : ${mongoService.connectionError ?? "Base de données non joignable"}'),
           backgroundColor: Colors.red,
         ),
       );
@@ -50,10 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // Un seul écran, un seul appel : le serveur cherche le couple (nom, mot de passe)
       // dans les deux collections et dit lequel a matché — jamais d'ambiguïté possible
       // (contrôle fait à la création/édition des comptes, voir credentials_taken_elsewhere).
-      final accountType = await mongoService.unifiedLogin(
-        _nameController.text.trim(),
-        _passwordController.text.trim(),
-      );
+      final accountType = await mongoService.unifiedLogin(_nameController.text.trim(), _passwordController.text.trim());
 
       if (!mounted) return;
 
@@ -64,42 +69,42 @@ class _LoginScreenState extends State<LoginScreen> {
         mongoService.syncOfflineSessions().then((count) {
           if (count > 0 && mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('$count pesées synchronisées avec succès !'),
-                backgroundColor: Colors.green,
-              ),
+              SnackBar(content: Text('$count pesées synchronisées avec succès !'), backgroundColor: Colors.green),
             );
           }
         });
 
+        // Permissions du module Accès : elles décident des espaces affichés (et se
+        // rafraîchissent ensuite toutes seules). En cas d'échec, comportement d'avant.
+        if (user.id != null) {
+          await PermissionService.instance.start(accountType: 'user', accountId: user.id!);
+          if (!mounted) return;
+        }
+
         if (user.role == 'admin') {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => const AdminModeSelectorScreen()),
-          );
-        } else if (user.role == 'validateur') {
+          Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const AdminModeSelectorScreen()));
+        } else if (user.role == 'validateur' &&
+            ModuleChoiceScreen.destinationsFor(user).every((d) => d == HomeDestination.suivi)) {
+          // Validateur sans autre espace : directement son tableau de suivi, comme avant.
           // Le validateur n'a pas de choix de module : il accède directement à son
           // tableau de suivi (cahier des charges section 4).
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => ValidatorOverviewScreen(user: user)),
-          );
+          Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ValidatorOverviewScreen(user: user)));
         } else {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => ModuleChoiceScreen(user: user)),
-          );
+          Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ModuleChoiceScreen(user: user)));
         }
       } else if (accountType == 'usine_user') {
         final user = mongoService.currentUsineUser!;
-        // Si l'utilisateur a accès aux deux modules, on propose le choix
-        if (user.modules.contains('validations_expeditions') &&
-            user.modules.contains('usine')) {
+        // Permissions du module Accès (ex. pesées données à un poste usine) : elles
+        // ajoutent des espaces à l'accueil et se rafraîchissent ensuite toutes seules.
+        if (user.id != null) {
+          await PermissionService.instance.start(accountType: 'usine_user', accountId: user.id!);
+          if (!mounted) return;
+        }
+        // Plusieurs espaces (usine, validations, pesées…) : on propose le choix.
+        if (UsineModuleChoiceScreen.spacesFor(user) > 1 ||
+            !user.modules.any((m) => m == 'usine' || m == 'validations_expeditions')) {
           setState(() => _isLoading = false);
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => UsineModuleChoiceScreen(user: user)),
-          );
+          Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => UsineModuleChoiceScreen(user: user)));
         } else if (user.modules.contains('validations_expeditions')) {
           // Accès direct aux validations expéditions (validateur œufs)
           await _routeDailyReportValidator(user);
@@ -109,23 +114,16 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       } else {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Identifiants incorrects')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Identifiants incorrects')));
       }
     } on LicenseBlockedException catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => BlockedScreen(reason: e.reason)),
-      );
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => BlockedScreen(reason: e.reason)));
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur : $e'), backgroundColor: Colors.red),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur : $e'), backgroundColor: Colors.red));
     }
   }
 
@@ -141,20 +139,14 @@ class _LoginScreenState extends State<LoginScreen> {
     if (assignments.isEmpty) {
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            "Aucune usine ni poste ne vous a été affecté. Contactez l'administrateur.",
-          ),
-        ),
+        const SnackBar(content: Text("Aucune usine ni poste ne vous a été affecté. Contactez l'administrateur.")),
       );
       return;
     }
 
     final usines = await mongoService.getUsines();
     final usineIds = assignments.map((a) => a.usineId).toSet().toList();
-    final assignedUsines = usines
-        .where((u) => usineIds.contains(u.id))
-        .toList();
+    final assignedUsines = usines.where((u) => usineIds.contains(u.id)).toList();
     if (!mounted) return;
     setState(() => _isLoading = false);
 
@@ -174,20 +166,14 @@ class _LoginScreenState extends State<LoginScreen> {
     if (assignments.isEmpty) {
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            "Aucune usine ni poste ne vous a été affecté. Contactez l'administrateur.",
-          ),
-        ),
+        const SnackBar(content: Text("Aucune usine ni poste ne vous a été affecté. Contactez l'administrateur.")),
       );
       return;
     }
 
     final usines = await mongoService.getUsines();
     final usineIds = assignments.map((a) => a.usineId).toSet().toList();
-    final assignedUsines = usines
-        .where((u) => usineIds.contains(u.id))
-        .toList();
+    final assignedUsines = usines.where((u) => usineIds.contains(u.id)).toList();
     if (!mounted) return;
     setState(() => _isLoading = false);
 
@@ -201,36 +187,26 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _enterUsine(String userId, Usine usine) async {
     final mongoService = MongoService();
     setState(() => _isLoading = true);
-    final permissions = await mongoService.getEffectivePermissions(
-      userId,
-      usineId: usine.id,
-    );
+    final permissions = await mongoService.getEffectivePermissions(userId, usineId: usine.id);
     if (!mounted) return;
     setState(() => _isLoading = false);
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => UsineHomeScreen(
-          usine: usine,
-          usineUser: mongoService.currentUsineUser!,
-          permissions: permissions,
-        ),
+        builder: (_) =>
+            UsineHomeScreen(usine: usine, usineUser: mongoService.currentUsineUser!, permissions: permissions),
       ),
     );
   }
 
-  Future<void> _enterDailyReportValidator(
-      UsineUser user, Usine usine) async {
+  Future<void> _enterDailyReportValidator(UsineUser user, Usine usine) async {
     // Le validateur d'œufs n'a pas besoin de permissions usine, il accède directement
     // à l'écran de validation des expéditions d'œufs (toutes fermes)
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => DailyReportValidatorHomeScreen(
-          usineUser: user,
-          usine: usine,
-        ),
+        builder: (_) => DailyReportValidatorHomeScreen(usineUser: user, usine: usine),
       ),
     );
   }
@@ -251,10 +227,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: usines
                 .map(
                   (u) => ListTile(
-                    leading: const Icon(
-                      Icons.factory_rounded,
-                      color: Colors.orange,
-                    ),
+                    leading: const Icon(Icons.factory_rounded, color: Colors.orange),
                     title: Text(u.name),
                     onTap: () {
                       Navigator.pop(context);
@@ -285,10 +258,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: usines
                 .map(
                   (u) => ListTile(
-                    leading: const Icon(
-                      Icons.factory_rounded,
-                      color: Colors.orange,
-                    ),
+                    leading: const Icon(Icons.factory_rounded, color: Colors.orange),
                     title: Text(u.name),
                     onTap: () {
                       Navigator.pop(context);
@@ -318,53 +288,25 @@ class _LoginScreenState extends State<LoginScreen> {
               // Logo
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  shape: BoxShape.circle,
-                ),
-                child: ClipOval(
-                  child: Image.asset(
-                    'assets/images/logo.png',
-                    width: 88,
-                    height: 88,
-                    fit: BoxFit.cover,
-                  ),
-                ),
+                decoration: BoxDecoration(color: Colors.orange.shade50, shape: BoxShape.circle),
+                child: ClipOval(child: Image.asset('assets/images/logo.png', width: 88, height: 88, fit: BoxFit.cover)),
               ),
               const SizedBox(height: 24),
               const Text(
                 'PRO-AVIF',
-                style: TextStyle(
-                  color: Colors.black87,
-                  fontSize: 32,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.5,
-                ),
+                style: TextStyle(color: Colors.black87, fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 1.5),
               ),
               const SizedBox(height: 8),
               const Text(
                 'Gestion de Fermes',
-                style: TextStyle(
-                  color: Colors.grey,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                ),
+                style: TextStyle(color: Colors.grey, fontSize: 16, fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 48),
 
               // Input fields with modern styling
-              _buildTextField(
-                controller: _nameController,
-                label: 'Nom d\'utilisateur',
-                icon: Icons.person,
-              ),
+              _buildTextField(controller: _nameController, label: 'Nom d\'utilisateur', icon: Icons.person),
               const SizedBox(height: 16),
-              _buildTextField(
-                controller: _passwordController,
-                label: 'Mot de passe',
-                icon: Icons.lock,
-                obscure: true,
-              ),
+              _buildTextField(controller: _passwordController, label: 'Mot de passe', icon: Icons.lock, obscure: true),
 
               const SizedBox(height: 32),
 
@@ -378,9 +320,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         onPressed: _login,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.orange,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                           elevation: 4,
                           shadowColor: Colors.orange.withValues(alpha: 0.5),
                         ),
@@ -422,14 +362,8 @@ class _LoginScreenState extends State<LoginScreen> {
         prefixIcon: Icon(icon, color: Colors.orange.shade300),
         filled: true,
         fillColor: Colors.grey.shade50,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 20,
-          vertical: 16,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: Colors.grey.shade200, width: 1),
@@ -451,19 +385,12 @@ class _LoginScreenState extends State<LoginScreen> {
             Container(
               width: 10,
               height: 10,
-              decoration: BoxDecoration(
-                color: connected ? Colors.green : Colors.red,
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: connected ? Colors.green : Colors.red, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
             Text(
               connected ? 'Serveur en ligne' : 'Serveur hors ligne',
-              style: TextStyle(
-                color: connected ? Colors.green : Colors.red,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: connected ? Colors.green : Colors.red, fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -478,10 +405,7 @@ class _LoginScreenState extends State<LoginScreen> {
             },
             child: const Text(
               'Réessayer la connexion',
-              style: TextStyle(
-                color: Colors.orange,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
             ),
           ),
       ],

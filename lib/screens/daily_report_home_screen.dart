@@ -4,6 +4,7 @@ import '../models/farm.dart';
 import '../models/farm_daily_report.dart';
 import '../models/user.dart';
 import '../services/mongo_service.dart';
+import '../services/permission_service.dart';
 import '../utils/daily_report_colors.dart';
 import '../widgets/daily_report_widgets.dart';
 import 'daily_report_form_screen.dart';
@@ -43,7 +44,19 @@ class _DailyReportHomeScreenState extends State<DailyReportHomeScreen> {
   @override
   void initState() {
     super.initState();
+    PermissionService.instance.addListener(_onPermissionsChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    PermissionService.instance.removeListener(_onPermissionsChanged);
+    super.dispose();
+  }
+
+  // Une permission accordée ou retirée par l'admin fait apparaître / disparaître le bouton.
+  void _onPermissionsChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _load() async {
@@ -330,7 +343,12 @@ class _DailyReportHomeScreenState extends State<DailyReportHomeScreen> {
           MaterialPageRoute(builder: (_) => CurrentEggStockScreen(farmName: _farm!.name)),
         ),
       ),
-      if (widget.user.canCreateEggShipments)
+      // Module Accès & permissions (rj.expeditions.creer) ; ancien interrupteur si non chargé.
+      if (PermissionService.instance.can(
+        'rj.expeditions.creer',
+        farmId: widget.user.farmId,
+        fallback: widget.user.canCreateEggShipments,
+      ))
         (
           icon: Icons.local_shipping_rounded,
           color: DailyReportColors.purple600,

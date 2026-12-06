@@ -4,6 +4,9 @@ import '../utils/daily_report_colors.dart';
 import 'admin_dashboard.dart';
 import 'admin_daily_report_hub_screen.dart';
 import 'usine_admin_screen.dart';
+import 'access_home_screen.dart';
+import '../widgets/access_widgets.dart' show AccessBetaBadge;
+import '../utils/access_colors.dart';
 import 'login_screen.dart';
 
 /// Premier écran après connexion admin : au lieu de retomber directement dans l'immense
@@ -20,10 +23,7 @@ class AdminModeSelectorScreen extends StatelessWidget {
 
   void _logout(BuildContext context) {
     MongoService().logout();
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-    );
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
   }
 
   @override
@@ -35,30 +35,29 @@ class AdminModeSelectorScreen extends StatelessWidget {
         color: Colors.green.shade700,
         title: 'Fermes',
         subtitle: 'Utilisateurs, pesées, analyses, licence',
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const AdminDashboard()),
-        ),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard())),
       ),
       _ModeCard(
         icon: Icons.factory_rounded,
         color: Colors.orange.shade700,
         title: 'Usine',
         subtitle: 'Usines, postes, utilisateurs, affectations',
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const UsineAdminScreen()),
-        ),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UsineAdminScreen())),
       ),
       _ModeCard(
         icon: Icons.assignment_rounded,
         color: DailyReportColors.green700,
         title: 'Rapport Journalier',
         subtitle: 'Suivi, validation, effectifs, référentiels',
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const AdminDailyReportHubScreen()),
-        ),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDailyReportHubScreen())),
+      ),
+      _ModeCard(
+        icon: Icons.admin_panel_settings_rounded,
+        color: AccessColors.violet,
+        title: 'Accès & permissions',
+        subtitle: 'Rôles, comptes, fermes et salles',
+        badge: const AccessBetaBadge(),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccessHomeScreen())),
       ),
     ];
 
@@ -85,24 +84,13 @@ class AdminModeSelectorScreen extends StatelessWidget {
                   ),
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade50,
-                      shape: BoxShape.circle,
-                    ),
+                    decoration: BoxDecoration(color: Colors.orange.shade50, shape: BoxShape.circle),
                     child: ClipOval(
-                      child: Image.asset(
-                        'assets/images/logo.png',
-                        width: 48,
-                        height: 48,
-                        fit: BoxFit.cover,
-                      ),
+                      child: Image.asset('assets/images/logo.png', width: 48, height: 48, fit: BoxFit.cover),
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Text(
-                    'Bonjour, $adminName',
-                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 19),
-                  ),
+                  Text('Bonjour, $adminName', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 19)),
                   const SizedBox(height: 4),
                   Text(
                     'Que voulez-vous gérer aujourd\'hui ?',
@@ -134,6 +122,7 @@ class _ModeCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final Widget? badge; // ex. BETA, posé en haut à droite de la carte
 
   const _ModeCard({
     required this.icon,
@@ -141,10 +130,23 @@ class _ModeCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.badge,
   });
 
   @override
   Widget build(BuildContext context) {
+    final card = _card();
+    if (badge == null) return card;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        card,
+        Positioned(top: 2, right: 2, child: badge!),
+      ],
+    );
+  }
+
+  Widget _card() {
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -156,13 +158,7 @@ class _ModeCard extends StatelessWidget {
             color: Colors.white,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: color.withValues(alpha: 0.15), width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: color.withValues(alpha: 0.10),
-                blurRadius: 14,
-                offset: const Offset(0, 6),
-              ),
-            ],
+            boxShadow: [BoxShadow(color: color.withValues(alpha: 0.10), blurRadius: 14, offset: const Offset(0, 6))],
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,

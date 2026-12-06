@@ -1,0 +1,106 @@
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+import '../models/access.dart';
+import 'access_service.dart';
+
+/// Permissions du compte connecté, tirées du module « Accès & permissions »
+/// (GET /access/effective/...). Les écrans d'accueil l'écoutent : dès qu'un admin accorde
+/// ou retire une permission, le bouton correspondant apparaît ou disparaît tout seul —
+/// rafraîchi toutes les 20 s tant que l'app est ouverte, et au retour au premier plan.
+///
+/// Si le serveur ne répond pas (ou n'a pas encore le module), [ready] reste false et les
+/// écrans gardent leur comportement d'avant (role, canCreateEggShipments) : rien ne casse.
+class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
+  PermissionService._();
+  static final PermissionService instance = PermissionService._();
+
+  static const _refreshEvery = Duration(seconds: 20);
+
+  String? _accountType;
+  String? _accountId;
+  EffectiveAccess? _access;
+  Timer? _timer;
+  bool _observing = false;
+
+  bool get ready => _access != null;
+  EffectiveAccess? get access => _access;
+
+  /// À appeler juste après la connexion. Ne lève jamais : en cas d'échec, [ready] = false.
+  Future<void> start({required String accountType, required String accountId}) async {
+    _accountType = accountType;
+    _accountId = accountId;
+    _access = null;
+    await refresh();
+    _timer?.cancel();
+    _timer = Timer.periodic(_refreshEvery, (_) => refresh());
+    if (!_observing) {
+      WidgetsBinding.instance.addObserver(this);
+      _observing = true;
+    }
+  }
+
+  void stop() {
+    if (_accountId == null && _timer == null) return; // déjà arrêté
+    _timer?.cancel();
+    _timer = null;
+    _accountType = null;
+    _accountId = null;
+    _access = null;
+    if (_observing) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observing = false;
+    }
+    notifyListeners();
+  }
+
+  Future<void> refresh() async {
+    final type = _accountType, id = _accountId;
+    if (type == null || id == null) return;
+    try {
+      final next = await AccessService.instance.effective(
+        AccessAccount(id: id, name: '', accountType: type, isActive: true),
+      );
+      if (type != _accountType || id != _accountId) return; // déconnecté entre-temps
+      if (_signature(next) != _signature(_access)) {
+        _access = next;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Serveur injoignable ou ancien backend : on garde l'état connu.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) refresh();
+  }
+
+  /// Vrai si la permission est accordée (sur cette ferme / usine si précisée).
+  /// [fallback] est utilisé tant que les permissions n'ont pas pu être chargées.
+  bool can(String key, {String? farmId, String? usineId, bool fallback = false}) {
+    final a = _access;
+    if (a == null) return fallback;
+    return a.can(key, farmId: farmId, usineId: usineId);
+  }
+
+  /// Vrai si au moins une des permissions est accordée.
+  bool canAny(Iterable<String> keys, {String? farmId, bool fallback = false}) {
+    if (_access == null) return fallback;
+    return keys.any((k) => can(k, farmId: farmId));
+  }
+
+  /// Fermes sur lesquelles la permission vaut (null = toutes).
+  List<String>? farmsFor(String key) {
+    final a = _access;
+    if (a == null) return null;
+    for (final p in a.permissions) {
+      if (p.key == key) return p.all ? null : p.farmIds;
+    }
+    return const [];
+  }
+
+  String _signature(EffectiveAccess? a) => a == null
+      ? ''
+      : (a.permissions.map((p) => '${p.key}:${p.all}:${p.farmIds.join(',')}:${p.usineIds.join(',')}').toList()..sort())
+          .join('|');
+}
