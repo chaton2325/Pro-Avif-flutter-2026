@@ -7,6 +7,7 @@ import 'stock_settings_screen.dart';
 import 'stock_catalog_screen.dart';
 import 'stock_deliveries_screen.dart';
 import 'stock_material_screen.dart';
+import 'stock_needs_screen.dart';
 import 'stock_fridges_screen.dart';
 import 'stock_receptions_screen.dart';
 
@@ -120,6 +121,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     'M3' => StockCatalogScreen(isAdmin: widget.isAdmin),
     'M4' => StockDeliveriesScreen(isAdmin: widget.isAdmin),
     'M5' => StockMaterialScreen(isAdmin: widget.isAdmin),
+    'M7' => StockNeedsScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
     _ => null,
   };

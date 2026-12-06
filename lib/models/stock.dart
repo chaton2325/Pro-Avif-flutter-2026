@@ -1080,3 +1080,148 @@ class StockTransfer {
     );
   }
 }
+
+// --- Liste des besoins (M7) ---------------------------------------------------------------------
+
+/// Une ligne de la liste des besoins.
+class StockNeedLine {
+  final String id; // '' tant que la ligne n'est pas enregistrée
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final String categoryIcon;
+  final String? photoFileId;
+  final String? locationId;
+  final String? locationName;
+  final String? locationType;
+  final double quantity;
+  final String? reason;
+  final bool auto; // proposée automatiquement (article sensible sous son seuil)
+  final double stockAtCreation;
+  final double threshold;
+  final String? decision; // granted | reduced | refused
+  final double? grantedQuantity;
+  final String? decisionNote;
+
+  StockNeedLine({
+    this.id = '',
+    required this.itemId,
+    required this.itemName,
+    this.unit = '',
+    this.categoryIcon = '📦',
+    this.photoFileId,
+    this.locationId,
+    this.locationName,
+    this.locationType,
+    required this.quantity,
+    this.reason,
+    this.auto = false,
+    this.stockAtCreation = 0,
+    this.threshold = 0,
+    this.decision,
+    this.grantedQuantity,
+    this.decisionNote,
+  });
+
+  bool get inFridge => locationType == 'frigo';
+
+  Map<String, dynamic> toBody() => {
+    if (id.isNotEmpty) 'id': id,
+    'itemId': itemId,
+    'locationId': locationId,
+    'quantity': quantity,
+    'reason': reason,
+    'auto': auto,
+  };
+
+  factory StockNeedLine.fromMap(Map<String, dynamic> m) => StockNeedLine(
+    id: m['id'] as String? ?? '',
+    itemId: m['itemId'] as String? ?? '',
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    categoryIcon: m['categoryIcon'] as String? ?? '📦',
+    photoFileId: m['photoFileId'] as String?,
+    locationId: m['locationId'] as String?,
+    locationName: m['locationName'] as String?,
+    locationType: m['locationType'] as String?,
+    quantity: _d(m['quantity']),
+    reason: m['reason'] as String?,
+    auto: m['auto'] == true,
+    stockAtCreation: _d(m['stockAtCreation']),
+    threshold: _d(m['threshold']),
+    decision: m['decision'] as String?,
+    grantedQuantity: m['grantedQuantity'] == null ? null : _d(m['grantedQuantity']),
+    decisionNote: m['decisionNote'] as String?,
+  );
+}
+
+/// Liste des besoins : brouillon (magasinier) → envoyée → validée (direction).
+class StockNeed {
+  final String id;
+  final String number;
+  final String status; // draft | sent | validated
+  final List<StockNeedLine> lines;
+  final String? note;
+  final String createdBy;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final String? sentBy;
+  final DateTime? sentAt;
+  final String? validatedBy;
+  final DateTime? validatedAt;
+  final String? directionComment;
+  // Résumé (liste) :
+  final int linesCount;
+  final int autoCount;
+  final int grantedCount;
+  final int refusedCount;
+
+  StockNeed({
+    required this.id,
+    required this.number,
+    required this.status,
+    this.lines = const [],
+    this.note,
+    this.createdBy = '',
+    this.createdAt,
+    this.updatedAt,
+    this.sentBy,
+    this.sentAt,
+    this.validatedBy,
+    this.validatedAt,
+    this.directionComment,
+    this.linesCount = 0,
+    this.autoCount = 0,
+    this.grantedCount = 0,
+    this.refusedCount = 0,
+  });
+
+  bool get draft => status == 'draft';
+  bool get sent => status == 'sent';
+  bool get validated => status == 'validated';
+
+  factory StockNeed.fromMap(Map<String, dynamic> m) {
+    final lines = [for (final l in (m['lines'] as List? ?? [])) StockNeedLine.fromMap(Map<String, dynamic>.from(l))];
+    return StockNeed(
+      id: m['_id'] as String,
+      number: m['number'] as String? ?? '?',
+      status: m['status'] as String? ?? 'draft',
+      lines: lines,
+      note: m['note'] as String?,
+      createdBy: m['createdBy'] as String? ?? '',
+      createdAt: stockDate(m['createdAt']),
+      updatedAt: stockDate(m['updatedAt']),
+      sentBy: m['sentBy'] as String?,
+      sentAt: stockDate(m['sentAt']),
+      validatedBy: m['validatedBy'] as String?,
+      validatedAt: stockDate(m['validatedAt']),
+      directionComment: m['directionComment'] as String?,
+      linesCount: (m['linesCount'] as num?)?.toInt() ?? lines.length,
+      autoCount: (m['autoCount'] as num?)?.toInt() ?? lines.where((l) => l.auto).length,
+      grantedCount:
+          (m['grantedCount'] as num?)?.toInt() ??
+          lines.where((l) => l.decision == 'granted' || l.decision == 'reduced').length,
+      refusedCount: (m['refusedCount'] as num?)?.toInt() ?? lines.where((l) => l.decision == 'refused').length,
+    );
+  }
+}

@@ -53,6 +53,7 @@ class StockService {
       _decode(await http.put(_uri(path), headers: _headers, body: jsonEncode(body)));
   Future<dynamic> _patch(String path, Map<String, String> q) async =>
       _decode(await http.patch(_uri(path, q), headers: _headers));
+  Future<dynamic> _delete(String path) async => _decode(await http.delete(_uri(path), headers: _headers));
 
   List<Map<String, dynamic>> _list(dynamic v) => (v as List).map((e) => Map<String, dynamic>.from(e)).toList();
 
@@ -253,6 +254,46 @@ class StockService {
       await _post('/transfers/$id/receive', {'quantity': quantity, 'state': state, 'note': note}),
     ),
   );
+
+  // --- Liste des besoins (M7) ----------------------------------------------------------
+  Future<(int, Map<String, int>, List<StockNeed>)> needs({String? status, int skip = 0, int limit = 30}) async {
+    final res = Map<String, dynamic>.from(
+      await _get('/needs', {if (status != null) 'status': status, 'skip': '$skip', 'limit': '$limit'}),
+    );
+    return (
+      (res['total'] as num).toInt(),
+      Map<String, dynamic>.from(res['counts']).map((k, v) => MapEntry(k, (v as num).toInt())),
+      _list(res['items']).map(StockNeed.fromMap).toList(),
+    );
+  }
+
+  Future<StockNeed> need(String id) async => StockNeed.fromMap(Map<String, dynamic>.from(await _get('/needs/$id')));
+
+  /// Articles sensibles sous leur seuil, à proposer automatiquement.
+  Future<List<StockNeedLine>> needSuggestions() async =>
+      _list(await _get('/needs/suggestions')).map(StockNeedLine.fromMap).toList();
+
+  /// Crée (id null) ou modifie un brouillon.
+  Future<StockNeed> saveNeed({String? id, required List<StockNeedLine> lines, String? note}) async {
+    final body = {
+      'lines': [for (final l in lines) l.toBody()],
+      'note': note,
+    };
+    return StockNeed.fromMap(
+      Map<String, dynamic>.from(id == null ? await _post('/needs', body) : await _put('/needs/$id', body)),
+    );
+  }
+
+  Future<void> deleteNeedDraft(String id) => _delete('/needs/$id');
+
+  Future<StockNeed> sendNeed(String id) async =>
+      StockNeed.fromMap(Map<String, dynamic>.from(await _post('/needs/$id/send', {})));
+
+  /// decisions : [{lineId, decision: granted|reduced|refused, quantity?, note?}]
+  Future<StockNeed> validateNeed(String id, {required List<Map<String, dynamic>> decisions, String? comment}) async =>
+      StockNeed.fromMap(
+        Map<String, dynamic>.from(await _post('/needs/$id/validate', {'decisions': decisions, 'comment': comment})),
+      );
 
   // --- Lieux de stockage ---------------------------------------------------------------
   Future<List<StockLocation>> locations({String? type, bool includeInactive = false}) async => _list(
