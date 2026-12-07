@@ -150,6 +150,9 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
         for (final l in lines.take(8))
           '• ${stockQty(l.quantity)} ${l.unit} ${l.itemName}${l.farmName == null ? '' : ' → ${l.farmName}'}',
         if (lines.length > 8) '… et ${lines.length - 8} autre(s)',
+        if (lines.any((l) => l.farmId == null))
+          '${lines.where((l) => l.farmId == null).length} ligne(s) sans bâtiment : pas de livraison après '
+              'validation (réapprovisionnement du magasin). Touchez une ligne pour choisir son bâtiment.',
         'Une fois envoyée, la liste ne peut plus être modifiée.',
       ],
       confirm: 'Oui, envoyer',
@@ -402,7 +405,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                     ),
                     Text(
                       [
-                        if (l.farmName != null) '→ ${l.farmName}',
+                        l.farmName != null ? '→ ${l.farmName}' : 'sans bâtiment',
                         l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
                       ].join(' · '),

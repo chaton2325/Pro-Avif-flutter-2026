@@ -484,6 +484,15 @@ class StockService {
   }
 
   // --- Suivi et alertes (M8) -----------------------------------------------------------------
+  /// Ce qui attend quelqu'un (chiffres des cartes de l'accueil).
+  Future<Map<String, int>> todo() async =>
+      Map<String, dynamic>.from(await _get('/todo')).map((k, v) => MapEntry(k, (v as num).toInt()));
+
+  /// Ligne accordée : crée sa livraison « à expédier » vers le bâtiment choisi.
+  Future<StockNeed> deliverNeedLine(String needId, String lineId, {required String farmId}) async => StockNeed.fromMap(
+    Map<String, dynamic>.from(await _post('/needs/$needId/lines/$lineId/delivery', {'farmId': farmId})),
+  );
+
   /// Journal de toutes les actions du module : filtres, tri et pagination côté serveur.
   Future<(int total, List<StockJournalEntry> items)> journal({
     String? type,

@@ -102,6 +102,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   final _perms = PermissionService.instance;
   final _api = StockService.instance;
   StockMeta? _meta;
+  Map<String, int> _todo = {}; // pastilles des cartes : ce qui attend quelqu'un
   String? _error;
 
   @override
@@ -122,12 +123,38 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   }
 
   Future<void> _load() async {
+    _loadTodo();
     try {
       final meta = await StockService.instance.meta();
       if (mounted) setState(() => (_meta = meta, _error = null));
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  /// Les chiffres des cartes ne bloquent jamais l'accueil : en cas d'erreur, pas de pastille.
+  Future<void> _loadTodo() async {
+    try {
+      final t = await StockService.instance.todo();
+      if (mounted) setState(() => _todo = t);
+    } catch (_) {}
+  }
+
+  /// Pastille d'une carte : (nombre, détail) ou null s'il n'y a rien à faire.
+  (int, String)? _badge(_StockSpace s) {
+    int n(String k) => _todo[k] ?? 0;
+    String parts(List<(int, String)> p) => p.where((e) => e.$1 > 0).map((e) => '${e.$1} ${e.$2}').join(' · ');
+    final List<(int, String)> p = switch (s.module) {
+      'M2' => [(n('receptions_to_validate'), 'à valider')],
+      'M4' => [(n('deliveries_to_ship'), 'à expédier'), (n('deliveries_in_transit'), 'en route')],
+      'M5' => [(n('transfers_in_transit'), 'en route')],
+      'M6' => [(n('lots_to_check'), 'lot(s) à vérifier')],
+      'M7' => [(n('needs_to_validate'), 'à valider'), (n('needs_drafts'), 'brouillon(s)')],
+      'M8' => [(n('alerts'), 'alerte(s)')],
+      _ => const [],
+    };
+    final total = p.fold<int>(0, (a, e) => a + e.$1);
+    return total == 0 ? null : (total, parts(p));
   }
 
   List<_StockSpace> get _visible => widget.isAdmin ? _spaces : _spaces.where((s) => _perms.canAny(s.keys)).toList();
@@ -543,6 +570,18 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                   child: Icon(s.icon, color: StockColors.teal),
                 ),
                 const Spacer(),
+                if (_badge(s) case final b?)
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 26),
+                    height: 26,
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: const Color(0xFFD64545), borderRadius: BorderRadius.circular(99)),
+                    child: Text(
+                      b.$1 > 99 ? '99+' : '${b.$1}',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                  ),
                 if (_screenFor(s) == null)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -557,12 +596,25 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
             const Spacer(),
             Text(s.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
             const SizedBox(height: 2),
-            Text(
-              s.subtitle,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: StockColors.muted, height: 1.25),
-            ),
+            if (_badge(s) case final b?)
+              Text(
+                b.$2,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFFB83232),
+                  fontWeight: FontWeight.w700,
+                  height: 1.25,
+                ),
+              )
+            else
+              Text(
+                s.subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11.5, color: StockColors.muted, height: 1.25),
+              ),
           ],
         ),
       ),

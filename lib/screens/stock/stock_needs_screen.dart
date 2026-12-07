@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../models/farm.dart';
 import '../../models/stock.dart';
+import '../../services/mongo_service.dart';
 import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
@@ -105,7 +107,11 @@ class _StockNeedsScreenState extends State<StockNeedsScreen> with SingleTickerPr
       changed = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
-          builder: (_) => StockNeedDetailScreen(needId: n.id, canValidate: _canValidate),
+          builder: (_) => StockNeedDetailScreen(
+            needId: n.id,
+            canValidate: _canValidate,
+            canDeliver: _canValidate || widget.isAdmin || PermissionService.instance.can('stock.livrer'),
+          ),
         ),
       );
     }
@@ -268,8 +274,9 @@ class _StockNeedsScreenState extends State<StockNeedsScreen> with SingleTickerPr
 class StockNeedDetailScreen extends StatefulWidget {
   final String needId;
   final bool canValidate;
+  final bool canDeliver; // créer la livraison d'une ligne accordée sans bâtiment
 
-  const StockNeedDetailScreen({super.key, required this.needId, this.canValidate = false});
+  const StockNeedDetailScreen({super.key, required this.needId, this.canValidate = false, this.canDeliver = false});
 
   @override
   State<StockNeedDetailScreen> createState() => _StockNeedDetailScreenState();
@@ -446,6 +453,15 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                     ),
                   ),
                 const Divider(height: 20),
+                if (summary.any((s) => s.$2 != 'refused' && s.$1.farmId == null))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      '${summary.where((s) => s.$2 != 'refused' && s.$1.farmId == null).length} ligne(s) sans bâtiment : '
+                      'pas de livraison (réapprovisionnement du magasin). Vous pourrez la créer ensuite.',
+                      style: const TextStyle(fontSize: 12.5, color: StockColors.warn),
+                    ),
+                  ),
                 if (summary.any((s) => s.$2 != 'refused' && s.$1.farmId != null))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
@@ -479,6 +495,54 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
       ),
     );
     return ok == true;
+  }
+
+  /// Ligne accordée sans livraison : choisir le bâtiment, confirmer, créer la livraison à expédier.
+  Future<void> _deliverLine(StockNeed n, StockNeedLine l) async {
+    final List<Farm> farms;
+    try {
+      farms = (await runBlocking(context, () => MongoService().getFarms())).where((f) => f.id != null).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+      return;
+    }
+    if (!mounted) return;
+    final farm = await showDialog<Farm>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Livrer ${stockQty(l.grantedQuantity ?? 0)} ${l.unit} de ${l.itemName} à…'),
+        children: [
+          for (final f in farms)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, f),
+              child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(f.name)),
+            ),
+        ],
+      ),
+    );
+    if (farm == null || !mounted) return;
+    final ok = await stockConfirm(
+      context,
+      title: 'Créer la livraison ?',
+      lines: [
+        'Êtes-vous sûr de vouloir créer la livraison de ${stockQty(l.grantedQuantity ?? 0)} ${l.unit} '
+            'de ${l.itemName} vers ${farm.name} ?',
+        'Elle part « À EXPÉDIER » : l\'expéditeur choisira le lot et le chauffeur.',
+      ],
+      confirm: 'Oui, créer',
+    );
+    if (!ok || !mounted) return;
+    try {
+      final res = await runBlocking(context, () => _api.deliverNeedLine(n.id, l.id, farmId: farm.id!));
+      if (!mounted) return;
+      _changed = true;
+      setState(() => _n = res);
+      final created = res.lines.where((x) => x.id == l.id).firstOrNull?.deliveryNumber;
+      stockSnack(context, 'Livraison ${created ?? ''} à expédier vers ${farm.name}', ok: true);
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
   }
 
   @override
@@ -689,7 +753,23 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
               Text(
                 '🚚 Livraison ${l.deliveryNumber} créée : à expédier vers ${l.farmName}',
                 style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E5A96), fontWeight: FontWeight.w700),
+              )
+            else if (widget.canDeliver && l.decision != 'refused' && (l.grantedQuantity ?? 0) > 0) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'Sans bâtiment : aucune livraison créée (réapprovisionnement du magasin).',
+                style: TextStyle(fontSize: 12, color: StockColors.muted),
               ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF1E5A96)),
+                  onPressed: () => _deliverLine(n, l),
+                  icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                  label: const Text('Livrer à un bâtiment'),
+                ),
+              ),
+            ],
           ] else if (_editing) ...[
             const SizedBox(height: 8),
             SegmentedButton<String>(
