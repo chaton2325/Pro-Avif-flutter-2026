@@ -326,21 +326,32 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
   Future<void> _validate() async {
     final n = _n!;
     final out = <Map<String, dynamic>>[];
+    final summary = <(StockNeedLine, String, double)>[]; // ligne, décision finale, quantité accordée
     for (var i = 0; i < n.lines.length; i++) {
       final l = n.lines[i];
       final d = _dec[l.id]!;
       if (d.decision == null) {
-        stockSnack(context, 'Ligne ${i + 1} (${l.itemName}) : choisissez OK, − ou ✕');
+        stockSnack(context, 'Ligne ${i + 1} (${l.itemName}) : choisissez Accorder, Réduire ou Refuser');
         return;
       }
       double? q;
-      if (d.decision == 'reduced') {
+      var decision = d.decision!;
+      if (decision == 'reduced') {
         q = double.tryParse(d.qty.text.trim().replaceAll(',', '.'));
-        if (q == null || q <= 0 || q >= l.quantity) {
-          stockSnack(context, 'Ligne ${i + 1} (${l.itemName}) : quantité réduite entre 0 et ${stockQty(l.quantity)}');
+        if (q == null || q <= 0) {
+          stockSnack(context, 'Ligne ${i + 1} (${l.itemName}) : indiquez la quantité accordée');
           return;
         }
+        if (q > l.quantity) {
+          stockSnack(
+            context,
+            'Ligne ${i + 1} (${l.itemName}) : pas plus que la quantité demandée (${stockQty(l.quantity)} ${l.unit})',
+          );
+          return;
+        }
+        if (q == l.quantity) decision = 'granted'; // toute la quantité : accordée
       }
+      summary.add((l, decision, decision == 'granted' ? l.quantity : (decision == 'reduced' ? q! : 0)));
       out.add({
         'lineId': l.id,
         'decision': d.decision,
@@ -348,6 +359,7 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
         'note': d.note.text.trim().isEmpty ? null : d.note.text.trim(),
       });
     }
+    if (!await _confirmValidation(n, summary) || !mounted) return;
     try {
       final res = await runBlocking(
         context,
@@ -364,6 +376,95 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
     }
+  }
+
+  /// Récapitulatif avant validation : chaque article avec ce qui est accordé, réduit ou refusé.
+  Future<bool> _confirmValidation(StockNeed n, List<(StockNeedLine, String, double)> summary) async {
+    final granted = summary.where((s) => s.$2 == 'granted').length;
+    final reduced = summary.where((s) => s.$2 == 'reduced').length;
+    final refused = summary.where((s) => s.$2 == 'refused').length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Valider la liste ${n.number} ?'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Êtes-vous sûr de vouloir valider :', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                for (final (l, decision, qty) in summary)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          switch (decision) {
+                            'granted' => '✓ ',
+                            'reduced' => '− ',
+                            _ => '✕ ',
+                          },
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: switch (decision) {
+                              'granted' => StockColors.ok,
+                              'reduced' => StockColors.warn,
+                              _ => const Color(0xFF9B1C1C),
+                            },
+                          ),
+                        ),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '${l.itemName} : ',
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                TextSpan(
+                                  text: switch (decision) {
+                                    'granted' => '${stockQty(qty)} ${l.unit} accordé(s)',
+                                    'reduced' =>
+                                      '${stockQty(qty)} ${l.unit} accordé(s) sur ${stockQty(l.quantity)} demandé(s)',
+                                    _ => 'refusé (${stockQty(l.quantity)} ${l.unit} demandé(s))',
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Divider(height: 20),
+                Text(
+                  '$granted accordée(s) · $reduced réduite(s) · $refused refusée(s)',
+                  style: const TextStyle(fontSize: 12.5, color: StockColors.muted),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Une fois validée, la liste ne pourra plus être modifiée.',
+                  style: TextStyle(fontSize: 12.5, color: StockColors.muted),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: StockColors.teal),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Oui, valider'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   @override
@@ -573,9 +674,9 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
             const SizedBox(height: 8),
             SegmentedButton<String>(
               segments: const [
-                ButtonSegment(value: 'granted', label: Text('OK')),
-                ButtonSegment(value: 'reduced', label: Text('−')),
-                ButtonSegment(value: 'refused', label: Text('✕')),
+                ButtonSegment(value: 'granted', label: Text('✓ Accorder')),
+                ButtonSegment(value: 'reduced', label: Text('− Réduire')),
+                ButtonSegment(value: 'refused', label: Text('✕ Refuser')),
               ],
               emptySelectionAllowed: true,
               showSelectedIcon: false,
@@ -587,7 +688,10 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
               TextField(
                 controller: d.qty,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: stockInput('Quantité accordée', suffix: l.unit).copyWith(isDense: true),
+                decoration: stockInput(
+                  'Quantité accordée (sur ${stockQty(l.quantity)} demandés)',
+                  suffix: l.unit,
+                ).copyWith(isDense: true),
               ),
             ],
             if (d.decision != null && d.decision != 'granted') ...[
