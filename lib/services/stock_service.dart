@@ -134,24 +134,33 @@ class StockService {
   Future<StockDelivery> delivery(String id) async =>
       StockDelivery.fromMap(Map<String, dynamic>.from(await _get('/deliveries/$id')));
 
-  /// Livre un lot : la quantité sort aussitôt du stock, la livraison part « en route ».
+  /// Demande de livraison vers un bâtiment : elle attend l'expéditeur, le stock ne bouge pas.
   Future<StockDelivery> createDelivery({
     required String farmId,
-    required String lotId,
+    required String itemId,
     required double quantity,
-    String? driverId,
     String? note,
   }) async => StockDelivery.fromMap(
     Map<String, dynamic>.from(
-      await _post('/deliveries', {
-        'farmId': farmId,
-        'lotId': lotId,
-        'quantity': quantity,
-        'driverId': driverId,
-        'note': note,
-      }),
+      await _post('/deliveries', {'farmId': farmId, 'itemId': itemId, 'quantity': quantity, 'note': note}),
     ),
   );
+
+  /// Expédition : lot, quantité et chauffeur ; la quantité sort du stock, la livraison part en route.
+  Future<StockDelivery> shipDelivery(
+    String id, {
+    required String lotId,
+    required double quantity,
+    String? driverId,
+  }) async => StockDelivery.fromMap(
+    Map<String, dynamic>.from(
+      await _post('/deliveries/$id/ship', {'lotId': lotId, 'quantity': quantity, 'driverId': driverId}),
+    ),
+  );
+
+  /// Annule une livraison encore à expédier (motif obligatoire).
+  Future<StockDelivery> cancelDelivery(String id, {required String reason}) async =>
+      StockDelivery.fromMap(Map<String, dynamic>.from(await _post('/deliveries/$id/cancel', {'reason': reason})));
 
   /// Le bâtiment confirme l'arrivée (quantité reçue, état, remarque).
   Future<StockDelivery> receiveDelivery(

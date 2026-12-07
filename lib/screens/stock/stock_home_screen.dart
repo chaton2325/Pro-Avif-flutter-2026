@@ -50,8 +50,9 @@ const _spaces = [
     'stock.receptionner',
     'stock.valider_reception',
   ], 'M2'),
-  _StockSpace('Livraisons', 'Sorties vers les bâtiments, réception au bâtiment', Icons.local_shipping_outlined, [
+  _StockSpace('Livraisons', 'Demandes, expédition, réception au bâtiment', Icons.local_shipping_outlined, [
     'stock.livrer',
+    'stock.expedier',
     'stock.recevoir',
   ], 'M4'),
   _StockSpace('Matériel', 'Dans les bâtiments, retours et transferts', Icons.swap_horiz_rounded, [
@@ -77,6 +78,7 @@ const stockPermissionKeys = [
   'stock.valider_reception',
   'stock.deplacer',
   'stock.livrer',
+  'stock.expedier',
   'stock.temperatures',
   'stock.besoins',
   'stock.besoins.valider',

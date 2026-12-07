@@ -372,7 +372,12 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
       if (!mounted) return;
       _changed = true;
       setState(() => _n = res);
-      stockSnack(context, 'Liste ${res.number} validée', ok: true);
+      final created = res.lines.where((l) => l.deliveryNumber != null).length;
+      stockSnack(
+        context,
+        created == 0 ? 'Liste ${res.number} validée' : 'Liste ${res.number} validée · $created livraison(s) à expédier',
+        ok: true,
+      );
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
     }
@@ -422,7 +427,7 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                             TextSpan(
                               children: [
                                 TextSpan(
-                                  text: '${l.itemName} : ',
+                                  text: '${l.itemName}${l.farmName == null ? '' : ' (→ ${l.farmName})'} : ',
                                   style: const TextStyle(fontWeight: FontWeight.w700),
                                 ),
                                 TextSpan(
@@ -441,6 +446,15 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                     ),
                   ),
                 const Divider(height: 20),
+                if (summary.any((s) => s.$2 != 'refused' && s.$1.farmId != null))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      '${summary.where((s) => s.$2 != 'refused' && s.$1.farmId != null).length} livraison(s) '
+                      '« à expédier » seront créées vers les bâtiments : l\'expéditeur choisira le lot et le chauffeur.',
+                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E5A96)),
+                    ),
+                  ),
                 Text(
                   '$granted accordée(s) · $reduced réduite(s) · $refused refusée(s)',
                   style: const TextStyle(fontSize: 12.5, color: StockColors.muted),
@@ -641,6 +655,7 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                     ),
                     Text(
                       [
+                        if (l.farmName != null) '→ ${l.farmName}',
                         l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
                       ].join(' · '),
@@ -670,6 +685,11 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
             ),
             if (l.decisionNote != null)
               Text('« ${l.decisionNote} »', style: const TextStyle(fontSize: 12.5, color: StockColors.muted)),
+            if (l.deliveryNumber != null)
+              Text(
+                '🚚 Livraison ${l.deliveryNumber} créée : à expédier vers ${l.farmName}',
+                style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E5A96), fontWeight: FontWeight.w700),
+              ),
           ] else if (_editing) ...[
             const SizedBox(height: 8),
             SegmentedButton<String>(

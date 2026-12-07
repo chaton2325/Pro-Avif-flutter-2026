@@ -7,12 +7,10 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
-import 'stock_settings_screen.dart' show showStockDriverSheet;
 
-/// Nouvelle livraison (maquette écran 08) : bâtiment, article, lot (celui qui périme le plus
-/// tôt est proposé ; un lot « à vérifier » ne peut pas sortir), quantité, chauffeur. La
-/// quantité sort aussitôt du stock et la livraison part « EN ROUTE » jusqu'à ce que le
-/// bâtiment confirme l'arrivée.
+/// Demande de livraison vers un bâtiment : bâtiment, article, quantité, remarque. Rien ne sort
+/// encore du stock : la livraison attend « À EXPÉDIER » que l'expéditeur choisisse le lot et le
+/// chauffeur et la fasse partir (écran de détail de la livraison).
 class StockDeliveryFormScreen extends StatefulWidget {
   const StockDeliveryFormScreen({super.key});
 
@@ -26,13 +24,8 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
   final _note = TextEditingController();
   List<Farm>? _farms;
   List<StockItem> _items = [];
-  List<StockDriver> _drivers = [];
-  List<StockLotPlace>? _lots; // lots de l'article choisi
   String? _farmId;
   StockItem? _item;
-  StockLotPlace? _lot;
-  String? _driverId;
-  bool _loadingLots = false;
   String? _error;
 
   @override
@@ -50,13 +43,13 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await Future.wait([MongoService().getFarms(), _api.items(), _api.drivers()]);
+      final r = await Future.wait([MongoService().getFarms(), _api.items()]);
       if (!mounted) return;
       setState(() {
         _farms = (r[0] as List<Farm>).where((f) => f.id != null).toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-        _items = (r[1] as List<StockItem>).where((i) => i.stock > 0).toList();
-        _drivers = r[2] as List<StockDriver>;
+        _items = (r[1] as List<StockItem>).where((i) => i.isActive).toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         _error = null;
       });
     } catch (e) {
@@ -73,59 +66,44 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
       builder: (_) => _ItemPicker(items: _items),
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _item = picked;
-      _lot = null;
-      _lots = null;
-      _loadingLots = true;
-      _qty.clear();
-    });
-    try {
-      final (_, lots) = await _api.itemSheet(picked.id);
-      if (!mounted || _item?.id != picked.id) return;
-      setState(() {
-        _lots = lots; // déjà triés : celui qui périme le plus tôt d'abord
-        _lot = lots.where((l) => !l.toCheck).firstOrNull; // proposé d'office
-      });
-    } catch (e) {
-      if (mounted) stockSnack(context, e.toString());
-    } finally {
-      if (mounted) setState(() => _loadingLots = false);
-    }
-  }
-
-  Future<void> _newDriver() async {
-    final created = await showStockDriverSheet(context);
-    if (created == null || !mounted) return;
-    setState(() {
-      _drivers.add(created);
-      _driverId = created.id; // choisi d'office
-    });
-    stockSnack(context, 'Chauffeur « ${created.name} » créé', ok: true);
+    setState(() => _item = picked);
   }
 
   double? get _quantity => double.tryParse(_qty.text.trim().replaceAll(',', '.'));
 
   String? get _qtyProblem {
+    if (_qty.text.trim().isEmpty) return null;
     final q = _quantity;
-    if (_lot == null || _qty.text.trim().isEmpty) return null;
     if (q == null || q <= 0) return 'Quantité invalide';
-    if (q > _lot!.quantity) return 'Au plus ${stockQty(_lot!.quantity)} ${_item!.unit} dans ce lot ici';
     return null;
   }
 
-  bool get _ready => _farmId != null && _lot != null && _quantity != null && _qtyProblem == null;
+  bool get _ready => _farmId != null && _item != null && _quantity != null && _qtyProblem == null;
 
   Future<void> _submit() async {
     if (!_ready) return;
+    final item = _item!;
+    final q = _quantity!;
+    final farm = _farms!.firstWhere((f) => f.id == _farmId).name;
+    final ok = await stockConfirm(
+      context,
+      title: 'Demander cette livraison ?',
+      lines: [
+        'Êtes-vous sûr de vouloir demander la livraison de ${stockQty(q)} ${item.unit} de ${item.name} '
+            'au bâtiment $farm ?',
+        if (q > item.stock) 'Attention : il n\'y a que ${stockQty(item.stock)} ${item.unit} en stock aujourd\'hui.',
+        'Rien ne sort du stock maintenant : l\'expéditeur choisira le lot et le chauffeur.',
+      ],
+      confirm: 'Oui, demander',
+    );
+    if (!ok || !mounted) return;
     try {
       final d = await runBlocking(
         context,
         () => _api.createDelivery(
           farmId: _farmId!,
-          lotId: _lot!.lotId,
-          quantity: _quantity!,
-          driverId: _driverId,
+          itemId: item.id,
+          quantity: q,
           note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         ),
       );
@@ -138,6 +116,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
   @override
   Widget build(BuildContext context) {
     final farms = _farms;
+    final item = _item;
     return Scaffold(
       backgroundColor: StockColors.surface,
       appBar: AppBar(
@@ -147,8 +126,8 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Nouvelle livraison', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-            Text('Sortie de stock vers un bâtiment', style: TextStyle(fontSize: 12, color: StockColors.muted)),
+            Text('Demande de livraison', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            Text('Vers un bâtiment · expédiée ensuite', style: TextStyle(fontSize: 12, color: StockColors.muted)),
           ],
         ),
       ),
@@ -177,45 +156,25 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                 ),
                 const SizedBox(height: 14),
                 _itemField(),
-                if (_item != null) ...[const SizedBox(height: 14), _lotsField()],
-                if (_lot != null) ...[
+                if (item != null) ...[
                   const SizedBox(height: 14),
                   TextField(
                     controller: _qty,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (_) => setState(() {}),
                     decoration: stockInput(
-                      'Quantité livrée',
-                      suffix: _item!.unit,
-                      helper: '${stockQty(_lot!.quantity)} ${_item!.unit} disponibles dans ce lot ici',
+                      'Quantité demandée',
+                      suffix: item.unit,
+                      helper: 'En stock : ${stockQty(item.stock)} ${item.unit}',
                     ).copyWith(errorText: _qtyProblem),
                   ),
                 ],
                 const SizedBox(height: 14),
-                DropdownButtonFormField<String?>(
-                  initialValue: _driverId,
-                  isExpanded: true,
-                  decoration: stockInput('Chauffeur (facultatif)'),
-                  items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('— Remis en main propre —')),
-                    for (final d in _drivers) DropdownMenuItem<String?>(value: d.id, child: Text(d.name)),
-                  ],
-                  onChanged: (v) => setState(() => _driverId = v),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: StockColors.teal),
-                    onPressed: _newDriver,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Nouveau chauffeur'),
-                  ),
-                ),
                 TextField(controller: _note, maxLines: 2, decoration: stockInput('Remarque (facultatif)')),
                 const SizedBox(height: 12),
                 const Text(
-                  'La quantité sort du stock dès la validation. La livraison reste « EN ROUTE » jusqu\'à ce que '
-                  'le bâtiment confirme l\'arrivée.',
+                  'La demande part « À EXPÉDIER ». L\'expéditeur choisit le lot et le chauffeur : '
+                  'c\'est à ce moment que la quantité sort du stock et que la livraison part en route.',
                   style: TextStyle(fontSize: 12, color: StockColors.muted, height: 1.35),
                 ),
                 const SizedBox(height: 16),
@@ -226,8 +185,8 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   onPressed: _ready ? _submit : null,
-                  icon: const Icon(Icons.local_shipping_outlined),
-                  label: const Text('Valider la livraison'),
+                  icon: const Icon(Icons.outbox_rounded),
+                  label: const Text('Envoyer la demande'),
                 ),
               ],
             ),
@@ -279,31 +238,38 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
       ),
     );
   }
+}
 
-  Widget _lotsField() {
-    if (_loadingLots || _lots == null) {
-      return const Center(child: CircularProgressIndicator(color: StockColors.teal));
-    }
-    final lots = _lots!;
+/// Choix du lot d'où sort une livraison : le lot qui périme le plus tôt est signalé
+/// « proposé » ; un lot « à vérifier » (frigo sorti de sa plage) ne peut pas sortir.
+class StockLotChooser extends StatelessWidget {
+  final List<StockLotPlace> lots;
+  final String? selectedLotId;
+  final String unit;
+  final ValueChanged<StockLotPlace> onSelect;
+
+  const StockLotChooser({
+    super.key,
+    required this.lots,
+    required this.selectedLotId,
+    required this.unit,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     if (lots.isEmpty) {
       return const Text('Plus aucun lot en stock pour cet article.', style: TextStyle(color: StockColors.muted));
     }
     final firstOk = lots.where((l) => !l.toCheck).firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'LOT ET LIEU',
-          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .6, color: StockColors.muted),
-        ),
-        const SizedBox(height: 6),
-        for (final l in lots) _lotTile(l, suggested: identical(l, firstOk)),
-      ],
+      children: [for (final l in lots) _lotTile(l, suggested: identical(l, firstOk))],
     );
   }
 
   Widget _lotTile(StockLotPlace l, {required bool suggested}) {
-    final selected = _lot?.lotId == l.lotId;
+    final selected = selectedLotId == l.lotId;
     final exp = l.expiryDate == null ? null : DateTime.tryParse(l.expiryDate!);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -316,7 +282,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: l.toCheck ? null : () => setState(() => _lot = l),
+          onTap: l.toCheck ? null : () => onSelect(l),
           child: Container(
             padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
             decoration: BoxDecoration(
@@ -367,10 +333,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                     ],
                   ),
                 ),
-                Text(
-                  '${stockQty(l.quantity)} ${_item?.unit ?? ''}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
+                Text('${stockQty(l.quantity)} $unit', style: const TextStyle(fontWeight: FontWeight.w800)),
               ],
             ),
           ),
@@ -380,7 +343,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
   }
 }
 
-/// Choix de l'article à livrer (seulement ceux qui ont du stock), avec recherche.
+/// Choix de l'article demandé, avec recherche.
 class _ItemPicker extends StatefulWidget {
   final List<StockItem> items;
 
@@ -404,7 +367,7 @@ class _ItemPickerState extends State<_ItemPicker> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Article à livrer', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const Text('Article demandé', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             const SizedBox(height: 10),
             TextField(
               autofocus: true,
@@ -417,7 +380,7 @@ class _ItemPickerState extends State<_ItemPicker> {
             Expanded(
               child: items.isEmpty
                   ? const Center(
-                      child: Text('Aucun article en stock.', style: TextStyle(color: StockColors.muted)),
+                      child: Text('Aucun article.', style: TextStyle(color: StockColors.muted)),
                     )
                   : ListView(
                       children: [

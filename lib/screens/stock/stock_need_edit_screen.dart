@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../models/farm.dart';
 import '../../models/stock.dart';
+import '../../services/mongo_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
@@ -7,7 +9,8 @@ import '../../widgets/stock_widgets.dart';
 
 /// Liste des besoins en brouillon (maquette écran 21). Les articles sensibles passés sous leur
 /// seuil sont proposés tout seuls (AUTO), rangés par frigo ou magasin ; le magasinier ajoute
-/// à la main les besoins prévus, puis envoie la liste à la direction. Renvoie true si la liste
+/// à la main les besoins prévus, puis envoie la liste à la direction. Une ligne peut indiquer le
+/// bâtiment qui en a besoin : accordée, elle deviendra une livraison « à expédier ». Renvoie true si la liste
 /// a changé (enregistrée, envoyée ou abandonnée).
 class StockNeedEditScreen extends StatefulWidget {
   final StockNeed? need; // null : nouvelle liste (pré-remplie avec les propositions AUTO)
@@ -25,6 +28,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
   List<StockNeedLine>? _lines;
   List<StockItem> _items = [];
   List<StockLocation> _places = [];
+  List<Farm> _farms = [];
   String? _filter; // locationId, '' = sans lieu, null = tous
   bool _dirty = false;
   bool _changed = false;
@@ -44,12 +48,19 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await Future.wait([_api.items(), _api.locations(), if (widget.need == null) _api.needSuggestions()]);
+      final r = await Future.wait([
+        _api.items(),
+        _api.locations(),
+        MongoService().getFarms(),
+        if (widget.need == null) _api.needSuggestions(),
+      ]);
       if (!mounted) return;
       setState(() {
         _items = r[0] as List<StockItem>;
         _places = (r[1] as List<StockLocation>).where((l) => l.isActive).toList();
-        _lines = widget.need?.lines.toList() ?? (r[2] as List<StockNeedLine>);
+        _farms = (r[2] as List<Farm>).where((f) => f.id != null).toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        _lines = widget.need?.lines.toList() ?? (r[3] as List<StockNeedLine>);
         _dirty = widget.need == null && _lines!.isNotEmpty;
         _error = null;
       });
@@ -85,7 +96,8 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
       isScrollControlled: true,
       backgroundColor: StockColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => _LineSheet(line: index == null ? null : _lines![index], items: _items, places: _places),
+      builder: (_) =>
+          _LineSheet(line: index == null ? null : _lines![index], items: _items, places: _places, farms: _farms),
     );
     if (res == null || !mounted) return;
     setState(() {
@@ -129,22 +141,20 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
       stockSnack(context, 'Ajoutez au moins un besoin avant d\'envoyer');
       return;
     }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Envoyer à la direction ?'),
-        content: Text('${_lines!.length} ligne(s). Une fois envoyée, la liste ne peut plus être modifiée.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: StockColors.teal),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Envoyer'),
-          ),
-        ],
-      ),
+    final lines = _lines!;
+    final ok = await stockConfirm(
+      context,
+      title: 'Envoyer à la direction ?',
+      lines: [
+        'Êtes-vous sûr de vouloir envoyer ${lines.length} besoin(s) à la direction ?',
+        for (final l in lines.take(8))
+          '• ${stockQty(l.quantity)} ${l.unit} ${l.itemName}${l.farmName == null ? '' : ' → ${l.farmName}'}',
+        if (lines.length > 8) '… et ${lines.length - 8} autre(s)',
+        'Une fois envoyée, la liste ne peut plus être modifiée.',
+      ],
+      confirm: 'Oui, envoyer',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     if ((_id == null || _dirty) && !await _save(quiet: true)) return;
     if (!mounted) return;
     try {
@@ -392,6 +402,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                     ),
                     Text(
                       [
+                        if (l.farmName != null) '→ ${l.farmName}',
                         l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
                       ].join(' · '),
@@ -421,8 +432,9 @@ class _LineSheet extends StatefulWidget {
   final StockNeedLine? line;
   final List<StockItem> items;
   final List<StockLocation> places;
+  final List<Farm> farms;
 
-  const _LineSheet({this.line, required this.items, required this.places});
+  const _LineSheet({this.line, required this.items, required this.places, required this.farms});
 
   @override
   State<_LineSheet> createState() => _LineSheetState();
@@ -433,6 +445,7 @@ class _LineSheetState extends State<_LineSheet> {
   late final _reason = TextEditingController(text: widget.line?.reason ?? '');
   late String? _itemId = widget.line?.itemId;
   late String? _placeId = widget.line?.locationId;
+  late String? _farmId = widget.line?.farmId;
   String? _error;
 
   @override
@@ -465,6 +478,7 @@ class _LineSheetState extends State<_LineSheet> {
       return;
     }
     final place = widget.places.where((p) => p.id == _placeId).firstOrNull;
+    final farm = widget.farms.where((f) => f.id == _farmId).firstOrNull;
     final reason = _reason.text.trim().isEmpty ? null : _reason.text.trim();
     final base = widget.line;
     final line = base != null
@@ -478,6 +492,8 @@ class _LineSheetState extends State<_LineSheet> {
             locationId: place?.id,
             locationName: place?.name,
             locationType: place?.type,
+            farmId: farm?.id,
+            farmName: farm?.name,
             quantity: q!,
             reason: reason,
             auto: base.auto,
@@ -493,6 +509,8 @@ class _LineSheetState extends State<_LineSheet> {
             locationId: place?.id,
             locationName: place?.name,
             locationType: place?.type,
+            farmId: farm?.id,
+            farmName: farm?.name,
             quantity: q!,
             reason: reason,
             stockAtCreation: item.stock,
@@ -557,11 +575,30 @@ class _LineSheetState extends State<_LineSheet> {
               onChanged: (v) => setState(() => _placeId = v),
             ),
             const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              initialValue: widget.farms.any((f) => f.id == _farmId) ? _farmId : null,
+              isExpanded: true,
+              decoration: stockInput(
+                'Pour le bâtiment (facultatif)',
+                helper: _farmId == null
+                    ? 'Sans bâtiment : réapprovisionnement du magasin'
+                    : 'Accordé, il deviendra une livraison à expédier vers ce bâtiment',
+              ),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('— Aucun (magasin) —')),
+                for (final f in widget.farms) DropdownMenuItem<String?>(value: f.id, child: Text(f.name)),
+              ],
+              onChanged: (v) => setState(() => _farmId = v),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _qty,
               autofocus: widget.line != null,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: stockInput('Quantité à commander', suffix: item?.unit ?? widget.line?.unit),
+              decoration: stockInput(
+                _farmId == null ? 'Quantité à commander' : 'Quantité demandée',
+                suffix: item?.unit ?? widget.line?.unit,
+              ),
             ),
             const SizedBox(height: 12),
             TextField(

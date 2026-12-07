@@ -787,14 +787,22 @@ class StockDelivery {
   final String unit;
   final String categoryIcon;
   final String? photoFileId;
-  final String lotNumber;
+  final String? lotId; // à expédier : lot proposé (ou aucun)
+  final String lotNumber; // '' tant que l'expéditeur n'a pas choisi le lot
   final String? expiryDate;
   final String fromLocationName;
   final String? fromLocationType;
   final double quantity;
+  final double requestedQuantity;
   final String? driverName;
   final String? note;
-  final String status; // in_transit | received
+  final String status; // pending (à expédier) | in_transit | received | cancelled
+  final String? needNumber; // liste des besoins d'où vient la demande
+  final String? shippedBy;
+  final DateTime? shippedAt;
+  final String? cancelReason;
+  final String? cancelledBy;
+  final DateTime? cancelledAt;
   final String createdBy;
   final DateTime? createdAt;
   final double? receivedQuantity;
@@ -816,14 +824,22 @@ class StockDelivery {
     required this.unit,
     this.categoryIcon = '📦',
     this.photoFileId,
+    this.lotId,
     required this.lotNumber,
     this.expiryDate,
     required this.fromLocationName,
     this.fromLocationType,
     required this.quantity,
+    double? requestedQuantity,
     this.driverName,
     this.note,
     required this.status,
+    this.needNumber,
+    this.shippedBy,
+    this.shippedAt,
+    this.cancelReason,
+    this.cancelledBy,
+    this.cancelledAt,
     this.createdBy = '',
     this.createdAt,
     this.receivedQuantity,
@@ -834,9 +850,12 @@ class StockDelivery {
     this.gap = 0,
     this.returnedQuantity = 0,
     this.returns = const [],
-  });
+  }) : requestedQuantity = requestedQuantity ?? quantity;
 
   bool get inTransit => status == 'in_transit';
+  bool get pending => status == 'pending';
+  bool get cancelled => status == 'cancelled';
+  bool get shipped => status == 'in_transit' || status == 'received';
   bool get fromFridge => fromLocationType == 'frigo';
 
   /// Quantité réellement partie (envoyée moins les retours).
@@ -854,14 +873,22 @@ class StockDelivery {
       unit: m['unit'] as String? ?? '',
       categoryIcon: m['categoryIcon'] as String? ?? '📦',
       photoFileId: m['photoFileId'] as String?,
-      lotNumber: m['lotNumber'] as String? ?? '?',
+      lotId: m['lotId'] as String?,
+      lotNumber: m['lotNumber'] as String? ?? '',
       expiryDate: m['expiryDate'] as String?,
-      fromLocationName: m['fromLocationName'] as String? ?? '?',
+      fromLocationName: m['fromLocationName'] as String? ?? '',
       fromLocationType: m['fromLocationType'] as String?,
       quantity: _d(m['quantity']),
+      requestedQuantity: m['requestedQuantity'] == null ? null : _d(m['requestedQuantity']),
       driverName: m['driverName'] as String?,
       note: m['note'] as String?,
       status: m['status'] as String? ?? 'in_transit',
+      needNumber: m['needNumber'] as String?,
+      shippedBy: m['shippedBy'] as String?,
+      shippedAt: stockDate(m['shippedAt']),
+      cancelReason: m['cancelReason'] as String?,
+      cancelledBy: m['cancelledBy'] as String?,
+      cancelledAt: stockDate(m['cancelledAt']),
       createdBy: m['createdBy'] as String? ?? '',
       createdAt: stockDate(m['createdAt']),
       receivedQuantity: r == null ? null : _d(r['quantity']),
@@ -1094,6 +1121,8 @@ class StockNeedLine {
   final String? locationId;
   final String? locationName;
   final String? locationType;
+  final String? farmId; // bâtiment qui en a besoin : livraison à expédier après validation
+  final String? farmName;
   final double quantity;
   final String? reason;
   final bool auto; // proposée automatiquement (article sensible sous son seuil)
@@ -1102,6 +1131,8 @@ class StockNeedLine {
   final String? decision; // granted | reduced | refused
   final double? grantedQuantity;
   final String? decisionNote;
+  final String? deliveryId; // livraison « à expédier » créée à la validation
+  final String? deliveryNumber;
 
   StockNeedLine({
     this.id = '',
@@ -1113,6 +1144,8 @@ class StockNeedLine {
     this.locationId,
     this.locationName,
     this.locationType,
+    this.farmId,
+    this.farmName,
     required this.quantity,
     this.reason,
     this.auto = false,
@@ -1121,6 +1154,8 @@ class StockNeedLine {
     this.decision,
     this.grantedQuantity,
     this.decisionNote,
+    this.deliveryId,
+    this.deliveryNumber,
   });
 
   bool get inFridge => locationType == 'frigo';
@@ -1129,6 +1164,7 @@ class StockNeedLine {
     if (id.isNotEmpty) 'id': id,
     'itemId': itemId,
     'locationId': locationId,
+    'farmId': farmId,
     'quantity': quantity,
     'reason': reason,
     'auto': auto,
@@ -1144,6 +1180,8 @@ class StockNeedLine {
     locationId: m['locationId'] as String?,
     locationName: m['locationName'] as String?,
     locationType: m['locationType'] as String?,
+    farmId: m['farmId'] as String?,
+    farmName: m['farmName'] as String?,
     quantity: _d(m['quantity']),
     reason: m['reason'] as String?,
     auto: m['auto'] == true,
@@ -1152,6 +1190,8 @@ class StockNeedLine {
     decision: m['decision'] as String?,
     grantedQuantity: m['grantedQuantity'] == null ? null : _d(m['grantedQuantity']),
     decisionNote: m['decisionNote'] as String?,
+    deliveryId: m['deliveryId'] as String?,
+    deliveryNumber: m['deliveryNumber'] as String?,
   );
 }
 

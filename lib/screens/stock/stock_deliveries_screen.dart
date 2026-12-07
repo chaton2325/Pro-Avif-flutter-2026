@@ -8,9 +8,10 @@ import '../../widgets/stock_widgets.dart';
 import 'stock_delivery_detail_screen.dart';
 import 'stock_delivery_form_screen.dart';
 
-/// Livraisons aux bâtiments (maquette écrans 09 et 24) : EN ROUTE (le bâtiment doit confirmer
-/// l'arrivée — stock.recevoir), REÇUES, et celles reçues avec un ÉCART. Le magasinier
-/// (stock.livrer) crée les livraisons et corrige une erreur par un retour.
+/// Livraisons aux bâtiments (maquette écrans 09 et 24) : À EXPÉDIER (demandes, y compris celles
+/// des listes des besoins validées — l'expéditeur, stock.expedier, choisit lot et chauffeur),
+/// EN ROUTE (le bâtiment confirme l'arrivée — stock.recevoir), REÇUES, ÉCARTS et ANNULÉES.
+/// stock.livrer crée les demandes et corrige une erreur par un retour.
 class StockDeliveriesScreen extends StatefulWidget {
   final bool isAdmin;
 
@@ -21,10 +22,10 @@ class StockDeliveriesScreen extends StatefulWidget {
 }
 
 class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with SingleTickerProviderStateMixin {
-  static const _tabsKeys = ['in_transit', 'received', 'gaps'];
+  static const _tabsKeys = ['pending', 'in_transit', 'received', 'gaps', 'cancelled'];
   static const _page = 30;
   final _api = StockService.instance;
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final TabController _tabs = TabController(length: _tabsKeys.length, vsync: this);
   final Map<String, List<StockDelivery>> _items = {};
   final Map<String, int> _totals = {};
   Map<String, int> _counts = {};
@@ -33,6 +34,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
 
   bool get _canDeliver => widget.isAdmin || PermissionService.instance.can('stock.livrer');
   bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
+  bool get _canShip => widget.isAdmin || PermissionService.instance.can('stock.expedier');
 
   @override
   void initState() {
@@ -93,7 +95,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
       MaterialPageRoute(builder: (_) => const StockDeliveryFormScreen()),
     );
     if (d == null || !mounted) return;
-    stockSnack(context, 'Livraison ${d.number} en route vers ${d.farmName}', ok: true);
+    stockSnack(context, 'Demande ${d.number} envoyée : à expédier vers ${d.farmName}', ok: true);
     _tabs.animateTo(0);
     _loadAll();
   }
@@ -102,7 +104,12 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => StockDeliveryDetailScreen(deliveryId: d.id, canReceive: _canReceive, canReturn: _canDeliver),
+        builder: (_) => StockDeliveryDetailScreen(
+          deliveryId: d.id,
+          canReceive: _canReceive,
+          canReturn: _canDeliver,
+          canShip: _canShip,
+        ),
       ),
     );
     if (changed == true && mounted) _loadAll();
@@ -129,10 +136,14 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white60,
           labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
+            Tab(text: tab('À expédier', 'pending')),
             Tab(text: tab('En route', 'in_transit')),
             Tab(text: tab('Reçues', 'received')),
             Tab(text: tab('Écarts', 'gaps')),
+            Tab(text: tab('Annulées', 'cancelled')),
           ],
         ),
       ),
@@ -142,7 +153,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
               foregroundColor: Colors.white,
               onPressed: _new,
               icon: const Icon(Icons.local_shipping_outlined),
-              label: const Text('Nouvelle livraison'),
+              label: const Text('Demander une livraison'),
             )
           : null,
       body: _error != null
@@ -165,6 +176,8 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   Widget _list(String key) {
     final items = _items[key] ?? [];
     final empty = switch (key) {
+      'pending' => 'Aucune livraison à expédier.',
+      'cancelled' => 'Aucune livraison annulée.',
       'in_transit' => 'Aucune livraison en route.',
       'received' => 'Aucune livraison reçue.',
       _ => 'Aucun écart entre envoyé et reçu.',
@@ -175,6 +188,14 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
         children: [
+          if (key == 'pending' && _canShip && items.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                'Touchez une demande pour choisir le lot et le chauffeur, puis l\'expédier.',
+                style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
+              ),
+            ),
           if (key == 'in_transit' && _canReceive && items.isNotEmpty)
             const Padding(
               padding: EdgeInsets.only(bottom: 10),
@@ -216,12 +237,16 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
 /// Carte d'une livraison (maquette écran 09) : article → bâtiment, lot, lieu, date, chauffeur,
 /// quantité et état (EN ROUTE / REÇU / ÉCART).
 Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
-  final (tag, bg, fg) = d.inTransit
+  final (tag, bg, fg) = d.pending
+      ? ('À EXPÉDIER', const Color(0xFFEAF2FB), const Color(0xFF1E5A96))
+      : d.cancelled
+      ? ('ANNULÉE', const Color(0xFFF3F3F1), StockColors.muted)
+      : d.inTransit
       ? ('EN ROUTE', StockColors.warnTint, StockColors.warn)
       : d.gap > 0
       ? ('ÉCART', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
       : ('REÇU', StockColors.okTint, StockColors.ok);
-  final lot = d.lotNumber == 'SANS-LOT' ? null : 'Lot ${d.lotNumber}';
+  final lot = !d.shipped || d.lotNumber == 'SANS-LOT' ? null : 'Lot ${d.lotNumber}';
   return Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Material(
@@ -253,7 +278,8 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
                     Text(
                       [
                         if (lot != null) lot,
-                        '${d.fromFridge ? '❄ ' : ''}${d.fromLocationName}',
+                        if (d.shipped) '${d.fromFridge ? '❄ ' : ''}${d.fromLocationName}',
+                        if (d.needNumber != null) 'besoins ${d.needNumber}',
                         if (d.createdAt != null) DateFormat('dd/MM').format(d.createdAt!),
                         if (d.driverName != null) '🚚 ${d.driverName}',
                       ].join(' · '),
@@ -268,7 +294,10 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text('−${stockQty(d.quantity)} ${d.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text(
+                    d.shipped ? '−${stockQty(d.quantity)} ${d.unit}' : '${stockQty(d.requestedQuantity)} ${d.unit}',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                   const SizedBox(height: 4),
                   StockTag(tag, background: bg, foreground: fg),
                 ],

@@ -2,6 +2,53 @@ import 'package:flutter/material.dart';
 import '../services/stock_service.dart';
 import '../utils/stock_colors.dart';
 
+/// Confirmation avant une action importante : « Êtes-vous sûr de vouloir… » avec le détail
+/// (quantités, article, bâtiment…). Renvoie true seulement si l'utilisateur confirme.
+Future<bool> stockConfirm(
+  BuildContext context, {
+  required String title,
+  required List<String> lines,
+  String confirm = 'Oui, confirmer',
+  bool danger = false,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < lines.length; i++)
+              Padding(
+                padding: EdgeInsets.only(bottom: i == lines.length - 1 ? 0 : 10),
+                child: Text(
+                  lines[i],
+                  style: TextStyle(
+                    fontSize: i == 0 ? 14.5 : 13,
+                    height: 1.35,
+                    fontWeight: i == 0 ? FontWeight.w600 : FontWeight.w400,
+                    color: i == 0 ? StockColors.ink : StockColors.muted,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: danger ? const Color(0xFF9B1C1C) : StockColors.teal),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(confirm),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
 void stockSnack(BuildContext context, String message, {bool ok = false}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
