@@ -1359,3 +1359,58 @@ class StockLotUsage {
     path: [for (final p in (m['path'] as List? ?? [])) StockLotStep.fromMap(Map<String, dynamic>.from(p))],
   );
 }
+
+// --- Journal des actions ---------------------------------------------------------------------
+
+/// Une action enregistrée dans le journal du module (qui, quoi, quand).
+class StockJournalEntry {
+  final String id;
+  final String userName;
+  final String action; // CREATE, UPDATE, DELETE
+  final String collection;
+  final String type; // catalogue, lots, receptions… (voir stockJournalTypes)
+  final String details;
+  final DateTime? at;
+
+  const StockJournalEntry({
+    required this.id,
+    required this.userName,
+    required this.action,
+    required this.collection,
+    required this.type,
+    required this.details,
+    this.at,
+  });
+
+  factory StockJournalEntry.fromMap(Map<String, dynamic> m) => StockJournalEntry(
+    id: m['_id']?.toString() ?? '',
+    userName: m['userName']?.toString() ?? '',
+    action: m['action']?.toString() ?? '',
+    collection: m['collection']?.toString() ?? '',
+    type: m['type']?.toString() ?? '',
+    details: m['details']?.toString() ?? '',
+    at: stockDate(m['timestamp']),
+  );
+}
+
+/// Catégories du journal (même clés que le serveur, GET /stock/journal?type=…).
+const stockJournalTypes = {
+  'catalogue': 'Catalogue',
+  'lots': 'Lots & déplacements',
+  'receptions': 'Réceptions',
+  'livraisons': 'Livraisons',
+  'materiel': 'Matériel',
+  'frigos': 'Frigos',
+  'besoins': 'Besoins',
+  'parametrage': 'Paramétrage',
+};
+
+/// Tris proposés (clé serveur → libellé).
+const stockJournalSorts = {
+  'date_desc': 'Plus récentes d\'abord',
+  'date_asc': 'Plus anciennes d\'abord',
+  'user_asc': 'Utilisateur (A → Z)',
+  'user_desc': 'Utilisateur (Z → A)',
+  'action': 'Type d\'action',
+  'type': 'Catégorie',
+};

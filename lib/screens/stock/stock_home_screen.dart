@@ -14,6 +14,7 @@ import 'stock_deliveries_screen.dart';
 import 'stock_material_screen.dart';
 import 'stock_needs_screen.dart';
 import 'stock_tracking_screen.dart';
+import 'stock_journal_screen.dart';
 import 'stock_fridges_screen.dart';
 import 'stock_receptions_screen.dart';
 
@@ -64,6 +65,7 @@ const _spaces = [
   _StockSpace('Suivi & alertes', 'Alertes, utilisation par lot, exports', Icons.query_stats_rounded, [
     'stock.suivi',
   ], 'M8'),
+  _StockSpace('Journal', 'Toutes les actions : qui, quoi, quand', Icons.history_rounded, ['stock.suivi'], 'JRN'),
   _StockSpace('Paramétrage', 'Catégories, magasins, frigos, articles', Icons.tune_rounded, ['stock.parametrer'], 'M1'),
 ];
 
@@ -139,6 +141,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     'M7' => StockNeedsScreen(isAdmin: widget.isAdmin),
     'M8' => StockTrackingScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
+    'JRN' => const StockJournalScreen(),
     _ => null,
   };
 

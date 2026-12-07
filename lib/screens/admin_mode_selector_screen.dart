@@ -64,8 +64,8 @@ class AdminModeSelectorScreen extends StatelessWidget {
       _ModeCard(
         icon: Icons.inventory_2_rounded,
         color: StockColors.teal,
-        title: 'Stock matériel',
-        subtitle: 'Vaccins, médicaments, matériel, frigos',
+        title: 'Gestion et inventaire du matériel et des équipements',
+        subtitle: 'Vaccins, médicaments, frigos',
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockHomeScreen(isAdmin: true))),
       ),
     ];
@@ -191,7 +191,9 @@ class _ModeCard extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, height: 1.2),
               ),
               const SizedBox(height: 4),
               Text(

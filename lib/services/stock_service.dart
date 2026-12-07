@@ -475,6 +475,35 @@ class StockService {
   }
 
   // --- Suivi et alertes (M8) -----------------------------------------------------------------
+  /// Journal de toutes les actions du module : filtres, tri et pagination côté serveur.
+  Future<(int total, List<StockJournalEntry> items)> journal({
+    String? type,
+    String? action,
+    String? user,
+    String? search,
+    DateTime? from,
+    DateTime? to,
+    String sort = 'date_desc',
+    int skip = 0,
+    int limit = 20,
+  }) async {
+    final day = DateFormat('yyyy-MM-dd');
+    final res = Map<String, dynamic>.from(
+      await _get('/journal', {
+        'sort': sort,
+        'skip': '$skip',
+        'limit': '$limit',
+        if (type != null) 'type': type,
+        if (action != null) 'action': action,
+        if (user != null && user.trim().isNotEmpty) 'performedBy': user.trim(),
+        if (search != null && search.trim().isNotEmpty) 'q': search.trim(),
+        if (from != null) 'dateFrom': day.format(from),
+        if (to != null) 'dateTo': day.format(to),
+      }),
+    );
+    return ((res['total_count'] as num).toInt(), _list(res['data']).map(StockJournalEntry.fromMap).toList());
+  }
+
   Future<(Map<String, int>, List<StockAlert>)> alerts() async {
     final res = Map<String, dynamic>.from(await _get('/alerts'));
     return (
