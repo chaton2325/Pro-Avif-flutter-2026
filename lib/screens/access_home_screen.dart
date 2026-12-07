@@ -8,6 +8,7 @@ import '../utils/access_colors.dart';
 import '../widgets/access_widgets.dart';
 import '../widgets/blocking_loader.dart';
 import 'access_account_screen.dart';
+import 'access_new_account_sheet.dart';
 import 'access_role_screen.dart';
 
 /// Module « Accès & permissions » : point central des droits de toutes les applications
@@ -95,6 +96,19 @@ class _AccessHomeScreenState extends State<AccessHomeScreen> with SingleTickerPr
       ),
     );
     if (changed == true) _load();
+  }
+
+  Future<void> _newAccount() async {
+    final created = await showAccessNewAccountSheet(
+      context,
+      catalog: _catalog!,
+      roles: _roles,
+      farms: _farms,
+      usines: _usines,
+    );
+    if (created == null || !mounted) return;
+    await _load();
+    if (mounted) _openAccount(created);
   }
 
   Future<void> _openAccount(AccessAccount account) async {
@@ -188,17 +202,22 @@ class _AccessHomeScreenState extends State<AccessHomeScreen> with SingleTickerPr
           ),
         ],
       ),
-      floatingActionButton: _loading || _error != null || _tabs.index == 1
+      floatingActionButton: _loading || _error != null
           ? null
           : FloatingActionButton.extended(
               backgroundColor: AccessColors.violet,
               foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: Text(
-                _tabs.index == 0 ? 'Nouveau rôle' : 'Nouvelle ferme',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              onPressed: () => _tabs.index == 0 ? _openRole(null) : _createFarm(),
+              icon: Icon(_tabs.index == 1 ? Icons.person_add_alt_1_rounded : Icons.add_rounded),
+              label: Text(switch (_tabs.index) {
+                0 => 'Nouveau rôle',
+                1 => 'Nouveau compte',
+                _ => 'Nouvelle ferme',
+              }, style: const TextStyle(fontWeight: FontWeight.w700)),
+              onPressed: () => switch (_tabs.index) {
+                0 => _openRole(null),
+                1 => _newAccount(),
+                _ => _createFarm(),
+              },
             ),
     );
   }

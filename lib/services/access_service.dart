@@ -81,6 +81,18 @@ class AccessService {
   Future<List<AccessAccount>> accounts() async =>
       (await _get('/accounts') as List).map((a) => AccessAccount.fromMap(Map<String, dynamic>.from(a))).toList();
 
+  /// Nouveau compte avec ses rôles (il n'a que ceux-là).
+  Future<AccessAccount> createAccount({
+    required String name,
+    required String password,
+    required List<String> roleIds,
+    AccessScope scope = const AccessScope(),
+  }) async => AccessAccount.fromMap(
+    Map<String, dynamic>.from(
+      await _post('/accounts', {'name': name, 'password': password, 'roleIds': roleIds, 'scope': scope.toJson()}),
+    ),
+  );
+
   Future<EffectiveAccess> effective(AccessAccount account) async =>
       EffectiveAccess.fromMap(Map<String, dynamic>.from(await _get('/effective/${account.accountType}/${account.id}')));
 

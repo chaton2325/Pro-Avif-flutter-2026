@@ -6,7 +6,9 @@ import '../models/usine.dart';
 import '../services/access_service.dart';
 import '../utils/access_colors.dart';
 import '../widgets/access_widgets.dart';
+import '../widgets/blocking_loader.dart';
 import 'access_account_screen.dart';
+import 'access_new_account_sheet.dart';
 
 /// Comptes d'un rôle : ceux qui l'ont aujourd'hui, et l'historique des mouvements (ajouté,
 /// retiré, périmètre changé), qu'ils viennent de la console ou des anciens écrans de l'app.
@@ -116,6 +118,128 @@ class _AccessRoleMembersScreenState extends State<AccessRoleMembersScreen> {
     if (mounted) _load();
   }
 
+  /// Ajouter des comptes à ce rôle : en créer un nouveau, ou en choisir parmi les existants.
+  Future<void> _add() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'Ajouter au rôle « ${widget.role.name} »',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_add_alt_1_rounded, color: AccessColors.violet),
+              title: const Text('Créer un nouveau compte', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('Nom, mot de passe : il aura ce rôle'),
+              onTap: () => popOnce(ctx, 'new'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.group_add_outlined, color: AccessColors.violet),
+              title: const Text('Choisir des comptes existants', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('Cochez une ou plusieurs personnes'),
+              onTap: () => popOnce(ctx, 'existing'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'new') {
+      final created = await showAccessNewAccountSheet(
+        context,
+        catalog: widget.catalog,
+        roles: widget.roles.isEmpty ? [widget.role] : widget.roles,
+        farms: widget.farms,
+        usines: widget.usines,
+        roleId: widget.role.id,
+      );
+      if (created != null && mounted) _load();
+      return;
+    }
+    await _addExisting();
+  }
+
+  Future<void> _addExisting() async {
+    final List<AccessAccount> all;
+    try {
+      all = await runBlocking(context, () => _api.accounts());
+    } catch (e) {
+      if (mounted) accessSnack(context, e.toString(), error: true);
+      return;
+    }
+    if (!mounted) return;
+    final have = {for (final m in _members ?? const <RoleMember>[]) m.accountId};
+    final candidates = all.where((a) => a.isActive && !have.contains(a.id)).toList();
+    if (candidates.isEmpty) {
+      accessSnack(context, 'Tous les comptes actifs ont déjà ce rôle');
+      return;
+    }
+    final kinds = widget.catalog.appsFor(widget.role.permissions).map((a) => a.scope).toSet();
+    final picked = await showModalBottomSheet<(List<AccessAccount>, AccessScope)>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (_) => _PickAccountsSheet(
+        role: widget.role,
+        accounts: candidates,
+        farms: widget.farms,
+        usines: widget.usines,
+        showFarms: kinds.contains('farm'),
+        showUsines: kinds.contains('usine'),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final (accounts, scope) = picked;
+    final names = accounts.map((a) => a.name).toList();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Affecter ce rôle ?'),
+        content: Text(
+          'Êtes-vous sûr de vouloir donner le rôle « ${widget.role.name} » à '
+          '${names.length > 1 ? 'ces ${names.length} comptes' : 'ce compte'} : ${names.join(', ')} ?',
+        ),
+        actions: [
+          TextButton(onPressed: () => popOnce(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AccessColors.violet),
+            onPressed: () => popOnce(ctx, true),
+            child: const Text('Oui, affecter'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final failed = <String>[];
+    await runBlocking(context, () async {
+      for (final a in accounts) {
+        try {
+          await _api.assign(a, widget.role.id!, scope);
+        } catch (e) {
+          failed.add('${a.name} : $e');
+        }
+      }
+    });
+    if (!mounted) return;
+    await _load();
+    if (!mounted) return;
+    if (failed.isEmpty) {
+      accessSnack(context, '${accounts.length} compte(s) ajouté(s) au rôle « ${widget.role.name} »');
+    } else {
+      accessSnack(context, 'Non ajouté(s) — ${failed.join(' · ')}', error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final members = _members;
@@ -145,6 +269,15 @@ class _AccessRoleMembersScreenState extends State<AccessRoleMembersScreen> {
             ],
           ),
         ),
+        floatingActionButton: members == null || widget.role.systemKey == 'legacy:admin'
+            ? null
+            : FloatingActionButton.extended(
+                backgroundColor: AccessColors.violet,
+                foregroundColor: Colors.white,
+                onPressed: _add,
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                label: const Text('Ajouter des comptes', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
         body: _error != null
             ? _errorView()
             : members == null
@@ -196,7 +329,7 @@ class _AccessRoleMembersScreenState extends State<AccessRoleMembersScreen> {
     color: AccessColors.violet,
     onRefresh: _load,
     child: members.isEmpty
-        ? _empty("Aucun compte n'a ce rôle pour l'instant.\nAffectez-le depuis la fiche d'un compte.")
+        ? _empty("Aucun compte n'a ce rôle pour l'instant.\nAppuyez sur « Ajouter des comptes ».")
         : ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: members.length,
@@ -326,6 +459,135 @@ class _AccessRoleMembersScreenState extends State<AccessRoleMembersScreen> {
                     style: const TextStyle(fontSize: 12, color: AccessColors.muted),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Choix de comptes existants (cases à cocher, recherche) et, si le rôle touche des fermes ou
+/// des usines, le périmètre commun.
+class _PickAccountsSheet extends StatefulWidget {
+  final AccessRole role;
+  final List<AccessAccount> accounts;
+  final List<Farm> farms;
+  final List<Usine> usines;
+  final bool showFarms;
+  final bool showUsines;
+
+  const _PickAccountsSheet({
+    required this.role,
+    required this.accounts,
+    required this.farms,
+    required this.usines,
+    required this.showFarms,
+    required this.showUsines,
+  });
+
+  @override
+  State<_PickAccountsSheet> createState() => _PickAccountsSheetState();
+}
+
+class _PickAccountsSheetState extends State<_PickAccountsSheet> {
+  final Set<String> _ids = {};
+  AccessScope _scope = const AccessScope();
+  String _q = '';
+  String? _error;
+
+  void _ok() {
+    String? err;
+    if (_ids.isEmpty) {
+      err = 'Cochez au moins un compte';
+    } else if (!_scope.all && widget.showFarms && _scope.farmIds.isEmpty) {
+      err = 'Choisissez au moins une ferme (ou « Toutes »)';
+    } else if (!_scope.all && widget.showUsines && _scope.usineIds.isEmpty) {
+      err = 'Choisissez au moins une usine (ou « Toutes »)';
+    }
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    popOnce(context, (widget.accounts.where((a) => _ids.contains(a.id)).toList(), _scope));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.toLowerCase();
+    final shown = widget.accounts.where((a) => q.isEmpty || a.name.toLowerCase().contains(q)).toList();
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * .85,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Donner « ${widget.role.name} » à…',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              decoration: const InputDecoration(
+                labelText: 'Rechercher un compte',
+                prefixIcon: Icon(Icons.search_rounded),
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (v) => setState(() => _q = v.trim()),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final a in shown)
+                    CheckboxListTile(
+                      value: _ids.contains(a.id),
+                      activeColor: AccessColors.violet,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(a.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(a.accountType == 'usine_user' ? 'compte usine' : 'compte fermes & stock'),
+                      onChanged: (v) => setState(() {
+                        v == true ? _ids.add(a.id) : _ids.remove(a.id);
+                        _error = null;
+                      }),
+                    ),
+                  if (widget.showFarms || widget.showUsines) ...[
+                    const SizedBox(height: 10),
+                    const Text('Sur quel périmètre ?', style: TextStyle(fontWeight: FontWeight.w700)),
+                    AccessScopeEditor(
+                      scope: _scope,
+                      farms: widget.farms,
+                      usines: widget.usines,
+                      showFarms: widget.showFarms,
+                      showUsines: widget.showUsines,
+                      onChanged: (s) => setState(() {
+                        _scope = s;
+                        _error = null;
+                      }),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (_error != null) ...[
+              Text(_error!, style: const TextStyle(color: AccessColors.revokeFg)),
+              const SizedBox(height: 8),
+            ],
+            SizedBox(
+              height: 52,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AccessColors.violet,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: _ok,
+                child: Text(
+                  _ids.isEmpty ? 'Ajouter' : 'Ajouter ${_ids.length} compte(s)',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
               ),
             ),
           ],
