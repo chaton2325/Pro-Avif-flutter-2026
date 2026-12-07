@@ -4,13 +4,12 @@
 # est lancé à la main depuis Codemagic. Rien n'est publié chez Apple sauf dans le workflow
 # « ios-testflight », lancé volontairement.
 #
-# À créer dans Codemagic (Teams > Global variables and secrets ou App > Environment variables),
-# groupe « appstore_credentials », toutes en « Secure » :
-#   APP_STORE_CONNECT_ISSUER_ID       Issuer ID de la clé API App Store Connect
-#   APP_STORE_CONNECT_KEY_IDENTIFIER  Key ID de la clé API
-#   APP_STORE_CONNECT_PRIVATE_KEY     contenu complet du fichier AuthKey_XXXX.p8
-#   CERTIFICATE_PRIVATE_KEY           clé privée RSA 2048 (PEM) du certificat de distribution
-# Groupe « app_config » (facultatif) :
+# Signature : intégration App Store Connect de l'équipe Codemagic (clé « APIkeyadminJC »,
+# Teams > Team integrations > Developer Portal) + signature automatique « ios_signing ».
+# Le certificat Apple Distribution et le profil App Store de com.proavif.proAvif doivent
+# figurer dans Teams > codemagic.yaml settings > Code signing identities.
+# Aucun secret à stocker dans les variables d'environnement.
+# Groupe « app_config » (variables de l'app) :
 #   APP_STORE_APPLE_ID                Apple ID numérique de l'app dans App Store Connect
 #
 # Serveur : l'app compilée ici utilise la PRODUCTION, https://proavif.mirhosty.com (API_BASE_URL
@@ -22,8 +21,10 @@ definitions:
     xcode: latest
     cocoapods: default
     groups:
-      - appstore_credentials
       - app_config
+    ios_signing:
+      distribution_type: app_store
+      bundle_identifier: com.proavif.proAvif
     vars:
       BUNDLE_ID: "com.proavif.proAvif"
       API_BASE_URL: "https://proavif.mirhosty.com"
@@ -35,27 +36,18 @@ definitions:
       script: |
         #!/usr/bin/env bash
         set -e
-        missing=""
-        for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY; do
-          if [ -z "${!v}" ]; then missing="$missing $v"; fi
-        done
-        if [ -n "$missing" ]; then
-          echo "Variables manquantes dans Codemagic :$missing"
-          exit 1
+        if [ -z "$APP_STORE_APPLE_ID" ]; then
+          echo "Avertissement : APP_STORE_APPLE_ID absent (groupe app_config), numéro de build Codemagic utilisé."
         fi
+        echo "Bundle ID signé : $BUNDLE_ID"
         echo "Serveur utilisé par l'app : $API_BASE_URL"
     - &signing
-      name: Signature iOS (certificat et profil via App Store Connect API)
+      name: Signature iOS (profils installés par ios_signing)
       script: |
         set -e
-        keychain initialize
-        # Récupère le certificat de distribution et le profil App Store ; les crée s'ils
-        # n'existent pas encore (l'identifiant de l'app doit être enregistré chez Apple).
-        app-store-connect fetch-signing-files "$BUNDLE_ID" \
-          --type IOS_APP_STORE \
-          --certificate-key=@env:CERTIFICATE_PRIVATE_KEY \
-          --create
-        keychain add-certificates
+        # Codemagic a déjà installé le certificat Apple Distribution et le profil App Store
+        # (section ios_signing) : on les applique au projet Xcode et on génère
+        # /Users/builder/export_options.plist utilisé par « flutter build ipa ».
         xcode-project use-profiles
     - &pub_get
       name: Dépendances Flutter
@@ -74,8 +66,12 @@ definitions:
         # TestFlight refuse deux builds avec le même numéro : dernier numéro + 1 si l'Apple ID
         # de l'app est connu, sinon le compteur de builds Codemagic.
         if [ -n "$APP_STORE_APPLE_ID" ]; then
-          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
-          NEXT=$((LATEST + 1))
+          if LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID"); then
+            NEXT=$((LATEST + 1))
+          else
+            echo "Dernier build TestFlight introuvable, numéro de build Codemagic utilisé."
+            NEXT=$PROJECT_BUILD_NUMBER
+          fi
         else
           NEXT=$PROJECT_BUILD_NUMBER
         fi
@@ -142,6 +138,8 @@ workflows:
     name: iOS — IPA (sans publication)
     instance_type: mac_mini_m2
     max_build_duration: 60
+    integrations:
+      app_store_connect: APIkeyadminJC
     environment: *ios_env
     scripts:
       - *check_config
@@ -157,6 +155,8 @@ workflows:
     name: iOS — TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 60
+    integrations:
+      app_store_connect: APIkeyadminJC
     environment: *ios_env
     scripts:
       - *check_config
@@ -168,9 +168,8 @@ workflows:
     artifacts: *ios_artifacts
     publishing:
       app_store_connect:
-        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
-        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
-        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        # Authentification via l'intégration « APIkeyadminJC » (aucun secret dans le yaml).
+        auth: integration
         # Envoi vers App Store Connect = disponible pour les testeurs INTERNES TestFlight.
         # Passer à true pour soumettre aussi à la revue bêta (testeurs externes).
         submit_to_testflight: false
