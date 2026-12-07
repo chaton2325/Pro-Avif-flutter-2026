@@ -263,7 +263,7 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
   Future<void> _addOverride() async {
     final existing = _overrides.map((o) => o.key).toSet();
     String? key;
-    var grant = false;
+    var grant = true; // le cas courant : donner une permission en plus
     var oScope = AccessScope(farmIds: !_acc.isUsine && _acc.farmId != null ? [_acc.farmId!] : const []);
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -291,15 +291,26 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
                       const SizedBox(height: 12),
                       SegmentedButton<bool>(
                         segments: const [
-                          ButtonSegment(value: false, label: Text('− Retirer'), icon: Icon(Icons.block_rounded)),
                           ButtonSegment(
                             value: true,
                             label: Text('+ Accorder'),
                             icon: Icon(Icons.check_circle_outline_rounded),
                           ),
+                          ButtonSegment(value: false, label: Text('− Retirer'), icon: Icon(Icons.block_rounded)),
                         ],
                         selected: {grant},
                         onSelectionChanged: (s) => setSheet(() => grant = s.first),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        grant
+                            ? '${_acc.name} AURA cette permission, même si ses rôles ne la donnent pas.'
+                            : '${_acc.name} N\'AURA PLUS cette permission, même si un de ses rôles la donne.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: grant ? AccessColors.grantFg : AccessColors.revokeFg,
+                        ),
                       ),
                     ],
                   ),
@@ -380,9 +391,9 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             ),
                             onPressed: key == null || missing != null ? null : () => popOnce(ctx, true),
-                            child: const Text(
-                              'Ajouter l\'exception',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                            child: Text(
+                              grant ? 'Accorder cette permission' : 'Retirer cette permission',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                             ),
                           ),
                         ),
@@ -396,7 +407,30 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
         },
       ),
     );
-    if (ok == true && key != null) {
+    if (ok != true || key == null || !mounted) return;
+    final label = widget.catalog.permissions.where((p) => p.key == key).firstOrNull?.label ?? key!;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(grant ? 'Accorder cette permission ?' : 'Retirer cette permission ?'),
+        content: Text(
+          grant
+              ? 'Êtes-vous sûr de vouloir ACCORDER à ${_acc.name} : « $label » ?'
+              : 'Êtes-vous sûr de vouloir RETIRER à ${_acc.name} : « $label » ?\n\n'
+                    'Il ne l\'aura plus, même si un de ses rôles la donne.',
+        ),
+        actions: [
+          TextButton(onPressed: () => popOnce(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: grant ? AccessColors.violet : AccessColors.revokeFg),
+            onPressed: () => popOnce(ctx, true),
+            child: Text(grant ? 'Oui, accorder' : 'Oui, retirer'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    {
       final placeKind = widget.catalog.app(key!.split('.').first)?.scope;
       final withScope = grant && (placeKind == 'farm' || placeKind == 'usine');
       await _run(() => _api.setOverride(_acc, key!, grant, scope: withScope ? oScope : null), 'Exception ajoutée');
