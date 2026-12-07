@@ -257,3 +257,196 @@ class _StockTextDialogState extends State<_StockTextDialog> {
     ],
   );
 }
+
+/// Choix de PLUSIEURS éléments d'un coup (articles, matériel d'un bâtiment…) : recherche, cases
+/// à cocher, « Tout cocher » sur le résultat de la recherche, bouton « Ajouter (N) ».
+/// [already] : clés déjà présentes dans le formulaire, affichées cochées et grisées.
+/// Renvoie les éléments cochés (liste vide ou null si rien).
+Future<List<T>?> showStockMultiPicker<T>(
+  BuildContext context, {
+  required String title,
+  required List<T> items,
+  required String Function(T) keyOf,
+  required String Function(T) labelOf,
+  String Function(T)? subtitleOf,
+  String Function(T)? trailingOf,
+  String? Function(T)? photoOf,
+  String Function(T)? iconOf,
+  Set<String> already = const {},
+}) => showModalBottomSheet<List<T>>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: StockColors.surface,
+  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+  builder: (_) => _StockMultiPicker<T>(
+    title: title,
+    items: items,
+    keyOf: keyOf,
+    labelOf: labelOf,
+    subtitleOf: subtitleOf,
+    trailingOf: trailingOf,
+    photoOf: photoOf,
+    iconOf: iconOf,
+    already: already,
+  ),
+);
+
+class _StockMultiPicker<T> extends StatefulWidget {
+  final String title;
+  final List<T> items;
+  final String Function(T) keyOf;
+  final String Function(T) labelOf;
+  final String Function(T)? subtitleOf;
+  final String Function(T)? trailingOf;
+  final String? Function(T)? photoOf;
+  final String Function(T)? iconOf;
+  final Set<String> already;
+
+  const _StockMultiPicker({
+    required this.title,
+    required this.items,
+    required this.keyOf,
+    required this.labelOf,
+    this.subtitleOf,
+    this.trailingOf,
+    this.photoOf,
+    this.iconOf,
+    required this.already,
+  });
+
+  @override
+  State<_StockMultiPicker<T>> createState() => _StockMultiPickerState<T>();
+}
+
+class _StockMultiPickerState<T> extends State<_StockMultiPicker<T>> {
+  final Set<String> _picked = {};
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final shown = widget.items
+        .where(
+          (i) =>
+              q.isEmpty ||
+              widget.labelOf(i).toLowerCase().contains(q) ||
+              (widget.subtitleOf?.call(i).toLowerCase().contains(q) ?? false),
+        )
+        .toList();
+    final free = shown.where((i) => !widget.already.contains(widget.keyOf(i))).toList();
+    final allPicked = free.isNotEmpty && free.every((i) => _picked.contains(widget.keyOf(i)));
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * .85,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(widget.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  ),
+                  if (free.isNotEmpty)
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: StockColors.teal),
+                      onPressed: () => setState(() {
+                        for (final i in free) {
+                          allPicked ? _picked.remove(widget.keyOf(i)) : _picked.add(widget.keyOf(i));
+                        }
+                      }),
+                      child: Text(allPicked ? 'Tout décocher' : 'Tout cocher'),
+                    ),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'Cochez tout ce qu\'il faut, puis « Ajouter ».',
+                style: TextStyle(fontSize: 12.5, color: StockColors.muted),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: TextField(
+                onChanged: (v) => setState(() => _q = v),
+                decoration: stockInput(
+                  'Rechercher',
+                ).copyWith(prefixIcon: const Icon(Icons.search_rounded), isDense: true),
+              ),
+            ),
+            Expanded(
+              child: shown.isEmpty
+                  ? const Center(
+                      child: Text('Aucun résultat', style: TextStyle(color: StockColors.muted)),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      itemCount: shown.length,
+                      itemBuilder: (_, n) {
+                        final i = shown[n];
+                        final k = widget.keyOf(i);
+                        final there = widget.already.contains(k);
+                        final on = there || _picked.contains(k);
+                        final sub = widget.subtitleOf?.call(i);
+                        return CheckboxListTile(
+                          value: on,
+                          activeColor: there ? StockColors.muted : StockColors.teal,
+                          controlAffinity: ListTileControlAffinity.trailing,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                          onChanged: there
+                              ? null
+                              : (v) => setState(() => v == true ? _picked.add(k) : _picked.remove(k)),
+                          secondary: StockPhoto(
+                            fileId: widget.photoOf?.call(i),
+                            fallback: widget.iconOf?.call(i) ?? '📦',
+                            size: 42,
+                          ),
+                          title: Text(
+                            widget.labelOf(i),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: there ? StockColors.muted : StockColors.ink,
+                            ),
+                          ),
+                          subtitle: Text(
+                            [
+                              if (there) 'déjà ajouté',
+                              if (sub != null && sub.isNotEmpty) sub,
+                              if (widget.trailingOf != null) widget.trailingOf!(i),
+                            ].join(' · '),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: StockColors.teal,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: _picked.isEmpty
+                      ? null
+                      : () => Navigator.pop(context, [
+                          for (final i in widget.items)
+                            if (_picked.contains(widget.keyOf(i))) i,
+                        ]),
+                  icon: const Icon(Icons.playlist_add_rounded),
+                  label: Text(_picked.isEmpty ? 'Cochez au moins un élément' : 'Ajouter (${_picked.length})'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

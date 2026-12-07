@@ -8,9 +8,9 @@ import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 
-/// Demande de livraison vers un bâtiment : bâtiment, article, quantité, remarque. Rien ne sort
-/// encore du stock : la livraison attend « À EXPÉDIER » que l'expéditeur choisisse le lot et le
-/// chauffeur et la fasse partir (écran de détail de la livraison).
+/// Demande de livraison vers un bâtiment : bâtiment, un ou PLUSIEURS articles avec leur quantité,
+/// remarque. Rien ne sort encore du stock : chaque article devient une livraison « À EXPÉDIER »
+/// (l'expéditeur choisit le lot et le chauffeur). Renvoie (pop) les livraisons créées.
 class StockDeliveryFormScreen extends StatefulWidget {
   final String? initialFarmId; // bâtiment déjà choisi (ex. celui du compte)
   final bool lockFarm; // le compte ne demande que pour son bâtiment
@@ -21,14 +21,28 @@ class StockDeliveryFormScreen extends StatefulWidget {
   State<StockDeliveryFormScreen> createState() => _StockDeliveryFormScreenState();
 }
 
+class _ReqLine {
+  final StockItem item;
+  final TextEditingController qty = TextEditingController();
+
+  _ReqLine(this.item);
+
+  double? get quantity => double.tryParse(qty.text.trim().replaceAll(',', '.'));
+
+  String? get problem {
+    if (qty.text.trim().isEmpty) return 'Quantité ?';
+    final q = quantity;
+    return q == null || q <= 0 ? 'Quantité invalide' : null;
+  }
+}
+
 class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
   final _api = StockService.instance;
-  final _qty = TextEditingController();
   final _note = TextEditingController();
+  final List<_ReqLine> _lines = [];
   List<Farm>? _farms;
   List<StockItem> _items = [];
   late String? _farmId = widget.initialFarmId;
-  StockItem? _item;
   String? _error;
 
   @override
@@ -39,8 +53,10 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
 
   @override
   void dispose() {
-    _qty.dispose();
     _note.dispose();
+    for (final l in _lines) {
+      l.qty.dispose();
+    }
     super.dispose();
   }
 
@@ -60,57 +76,54 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
     }
   }
 
-  Future<void> _pickItem() async {
-    final picked = await showModalBottomSheet<StockItem>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: StockColors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => _ItemPicker(items: _items),
+  Future<void> _addItems() async {
+    final picked = await showStockMultiPicker<StockItem>(
+      context,
+      title: 'Articles demandés',
+      items: _items,
+      keyOf: (i) => i.id,
+      labelOf: (i) => i.name,
+      subtitleOf: (i) => i.categoryName ?? '',
+      trailingOf: (i) => 'stock ${stockQty(i.stock)} ${i.unit}',
+      photoOf: (i) => i.photoFileId,
+      iconOf: (i) => i.categoryIcon ?? '📦',
+      already: {for (final l in _lines) l.item.id},
     );
-    if (picked == null || !mounted) return;
-    setState(() => _item = picked);
+    if (picked == null || picked.isEmpty || !mounted) return;
+    setState(() => _lines.addAll(picked.map(_ReqLine.new)));
   }
 
-  double? get _quantity => double.tryParse(_qty.text.trim().replaceAll(',', '.'));
+  void _remove(int i) => setState(() => _lines.removeAt(i).qty.dispose());
 
-  String? get _qtyProblem {
-    if (_qty.text.trim().isEmpty) return null;
-    final q = _quantity;
-    if (q == null || q <= 0) return 'Quantité invalide';
-    return null;
-  }
-
-  bool get _ready => _farmId != null && _item != null && _quantity != null && _qtyProblem == null;
+  bool get _ready => _farmId != null && _lines.isNotEmpty && _lines.every((l) => l.problem == null);
 
   Future<void> _submit() async {
     if (!_ready) return;
-    final item = _item!;
-    final q = _quantity!;
     final farm = _farms!.firstWhere((f) => f.id == _farmId).name;
+    final short = _lines.where((l) => l.quantity! > l.item.stock).toList();
     final ok = await stockConfirm(
       context,
-      title: 'Demander cette livraison ?',
+      title: _lines.length > 1 ? 'Demander ces ${_lines.length} articles ?' : 'Demander cette livraison ?',
       lines: [
-        'Êtes-vous sûr de vouloir demander la livraison de ${stockQty(q)} ${item.unit} de ${item.name} '
-            'au bâtiment $farm ?',
-        if (q > item.stock) 'Attention : il n\'y a que ${stockQty(item.stock)} ${item.unit} en stock aujourd\'hui.',
-        'Rien ne sort du stock maintenant : l\'expéditeur choisira le lot et le chauffeur.',
+        'Êtes-vous sûr de vouloir demander pour le bâtiment $farm :',
+        for (final l in _lines) '• ${stockQty(l.quantity!)} ${l.item.unit} de ${l.item.name}',
+        for (final l in short)
+          'Attention : il n\'y a que ${stockQty(l.item.stock)} ${l.item.unit} de ${l.item.name} en stock.',
+        'Rien ne sort du stock maintenant : l\'expéditeur choisira les lots et le chauffeur.',
       ],
       confirm: 'Oui, demander',
     );
     if (!ok || !mounted) return;
     try {
-      final d = await runBlocking(
+      final created = await runBlocking(
         context,
-        () => _api.createDelivery(
+        () => _api.createDeliveries(
           farmId: _farmId!,
-          itemId: item.id,
-          quantity: q,
+          lines: [for (final l in _lines) (itemId: l.item.id, quantity: l.quantity!)],
           note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         ),
       );
-      if (mounted) Navigator.pop(context, d);
+      if (mounted) Navigator.pop(context, created);
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
     }
@@ -119,7 +132,6 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
   @override
   Widget build(BuildContext context) {
     final farms = _farms;
-    final item = _item;
     return Scaffold(
       backgroundColor: StockColors.surface,
       appBar: AppBar(
@@ -129,7 +141,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Demande de livraison', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            Text('Demande de matériel', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
             Text('Vers un bâtiment · expédiée ensuite', style: TextStyle(fontSize: 12, color: StockColors.muted)),
           ],
         ),
@@ -157,26 +169,34 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                   items: [for (final f in farms) DropdownMenuItem(value: f.id!, child: Text(f.name))],
                   onChanged: widget.lockFarm ? null : (v) => setState(() => _farmId = v),
                 ),
-                const SizedBox(height: 14),
-                _itemField(),
-                if (item != null) ...[
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _qty,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => setState(() {}),
-                    decoration: stockInput(
-                      'Quantité demandée',
-                      suffix: item.unit,
-                      helper: 'En stock : ${stockQty(item.stock)} ${item.unit}',
-                    ).copyWith(errorText: _qtyProblem),
+                const SizedBox(height: 18),
+                Text(
+                  'ARTICLES DEMANDÉS (${_lines.length})',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .6,
+                    color: StockColors.muted,
                   ),
-                ],
+                ),
+                const SizedBox(height: 8),
+                for (var i = 0; i < _lines.length; i++) _lineCard(i),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: StockColors.teal,
+                    side: const BorderSide(color: StockColors.teal),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: _items.isEmpty ? null : _addItems,
+                  icon: const Icon(Icons.playlist_add_rounded),
+                  label: Text(_lines.isEmpty ? 'Choisir les articles' : 'Ajouter d\'autres articles'),
+                ),
                 const SizedBox(height: 14),
                 TextField(controller: _note, maxLines: 2, decoration: stockInput('Remarque (facultatif)')),
                 const SizedBox(height: 12),
                 const Text(
-                  'La demande part « À EXPÉDIER ». L\'expéditeur choisit le lot et le chauffeur : '
+                  'Chaque article part « À EXPÉDIER ». L\'expéditeur choisit le lot et le chauffeur : '
                   'c\'est à ce moment que la quantité sort du stock et que la livraison part en route.',
                   style: TextStyle(fontSize: 12, color: StockColors.muted, height: 1.35),
                 ),
@@ -189,55 +209,64 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                   ),
                   onPressed: _ready ? _submit : null,
                   icon: const Icon(Icons.outbox_rounded),
-                  label: const Text('Envoyer la demande'),
+                  label: Text(
+                    _lines.length > 1 ? 'Envoyer la demande (${_lines.length} articles)' : 'Envoyer la demande',
+                  ),
                 ),
               ],
             ),
     );
   }
 
-  Widget _itemField() {
-    final i = _item;
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: _pickItem,
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: StockColors.border),
+  Widget _lineCard(int n) {
+    final l = _lines[n];
+    final i = l.item;
+    final q = l.quantity;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: StockColors.border),
+      ),
+      child: Row(
+        children: [
+          StockPhoto(fileId: i.photoFileId, fallback: i.categoryIcon ?? '📦', size: 42),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(i.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  'Stock : ${stockQty(i.stock)} ${i.unit}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: q != null && q > i.stock ? StockColors.warn : StockColors.muted,
+                  ),
+                ),
+              ],
+            ),
           ),
-          child: Row(
-            children: [
-              if (i == null)
-                const Padding(
-                  padding: EdgeInsets.all(6),
-                  child: Icon(Icons.inventory_2_outlined, color: StockColors.muted),
-                )
-              else
-                StockPhoto(fileId: i.photoFileId, fallback: i.categoryIcon ?? '📦', size: 44),
-              const SizedBox(width: 10),
-              Expanded(
-                child: i == null
-                    ? const Text('Choisir l\'article', style: TextStyle(color: StockColors.muted))
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(i.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                          Text(
-                            'Stock : ${stockQty(i.stock)} ${i.unit}',
-                            style: const TextStyle(fontSize: 12, color: StockColors.muted),
-                          ),
-                        ],
-                      ),
-              ),
-              const Icon(Icons.expand_more_rounded, color: StockColors.muted),
-            ],
+          SizedBox(
+            width: 110,
+            child: TextField(
+              controller: l.qty,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: stockInput(
+                'Quantité',
+                suffix: i.unit,
+              ).copyWith(isDense: true, errorText: l.qty.text.trim().isEmpty ? null : l.problem),
+            ),
           ),
-        ),
+          IconButton(
+            tooltip: 'Retirer',
+            icon: const Icon(Icons.close_rounded, size: 20, color: StockColors.muted),
+            onPressed: () => _remove(n),
+          ),
+        ],
       ),
     );
   }
@@ -346,65 +375,8 @@ class StockLotChooser extends StatelessWidget {
   }
 }
 
-/// Choix de l'article demandé, avec recherche.
-class _ItemPicker extends StatefulWidget {
-  final List<StockItem> items;
-
-  const _ItemPicker({required this.items});
-
-  @override
-  State<_ItemPicker> createState() => _ItemPickerState();
-}
-
-class _ItemPickerState extends State<_ItemPicker> {
-  String _q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final q = _q.toLowerCase();
-    final items = widget.items.where((i) => q.isEmpty || i.name.toLowerCase().contains(q)).toList();
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * .75,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Article demandé', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            TextField(
-              autofocus: true,
-              onChanged: (v) => setState(() => _q = v.trim()),
-              decoration: stockInput(
-                'Rechercher',
-              ).copyWith(prefixIcon: const Icon(Icons.search_rounded), isDense: true),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: items.isEmpty
-                  ? const Center(
-                      child: Text('Aucun article.', style: TextStyle(color: StockColors.muted)),
-                    )
-                  : ListView(
-                      children: [
-                        for (final i in items)
-                          ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                            leading: StockPhoto(fileId: i.photoFileId, fallback: i.categoryIcon ?? '📦', size: 40),
-                            title: Text(i.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text('${i.categoryName ?? ''} · ${i.locations.join(', ')}'),
-                            trailing: Text(
-                              '${stockQty(i.stock)} ${i.unit}',
-                              style: const TextStyle(fontWeight: FontWeight.w800),
-                            ),
-                            onTap: () => Navigator.pop(context, i),
-                          ),
-                      ],
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+/// Message après l'envoi d'une demande (un ou plusieurs articles).
+String stockRequestSentText(List<StockDelivery> created) => created.length == 1
+    ? 'Demande ${created.first.number} envoyée : à expédier vers ${created.first.farmName}'
+    : '${created.length} demandes envoyées (${created.first.number} … ${created.last.number}) : '
+          'à expédier vers ${created.first.farmName}';

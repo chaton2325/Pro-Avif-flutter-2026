@@ -94,14 +94,20 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
   }
 
   Future<void> _newTransfer([String? fromFarmId]) async {
-    final t = await Navigator.push<StockTransfer>(
+    final sent = await Navigator.push<List<StockTransfer>>(
       context,
       MaterialPageRoute(
         builder: (_) => StockTransferFormScreen(fromFarmId: fromFarmId, isAdmin: widget.isAdmin),
       ),
     );
-    if (t == null || !mounted) return;
-    stockSnack(context, '${t.number} en route vers ${t.destination}', ok: true);
+    if (sent == null || sent.isEmpty || !mounted) return;
+    stockSnack(
+      context,
+      sent.length == 1
+          ? '${sent.first.number} en route vers ${sent.first.destination}'
+          : '${sent.length} mouvements en route vers ${sent.first.destination}',
+      ok: true,
+    );
     _tabs.animateTo(1);
     _load();
   }
@@ -365,14 +371,20 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
   }
 
   Future<void> _send() async {
-    final t = await Navigator.push<StockTransfer>(
+    final sent = await Navigator.push<List<StockTransfer>>(
       context,
       MaterialPageRoute(
         builder: (_) => StockTransferFormScreen(fromFarmId: widget.farmId, isAdmin: widget.isAdmin),
       ),
     );
-    if (t == null || !mounted) return;
-    stockSnack(context, '${t.number} en route vers ${t.destination}', ok: true);
+    if (sent == null || sent.isEmpty || !mounted) return;
+    stockSnack(
+      context,
+      sent.length == 1
+          ? '${sent.first.number} en route vers ${sent.first.destination}'
+          : '${sent.length} mouvements en route vers ${sent.first.destination}',
+      ok: true,
+    );
     _load();
   }
 

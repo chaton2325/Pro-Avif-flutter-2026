@@ -86,9 +86,28 @@ class StockTransferFormScreen extends StatefulWidget {
   State<StockTransferFormScreen> createState() => _StockTransferFormScreenState();
 }
 
+/// Une ligne du mouvement : un matériel (lot) présent dans le bâtiment et la quantité qui part.
+class _MoveLine {
+  final StockSiteItem what;
+  final TextEditingController qty;
+
+  _MoveLine(this.what) : qty = TextEditingController(text: stockQty(what.quantity));
+
+  double? get quantity => double.tryParse(qty.text.trim().replaceAll(',', '.'));
+
+  String? get problem {
+    final q = quantity;
+    if (q == null || q <= 0) return 'Quantité invalide';
+    if (q > what.quantity) return 'Au plus ${stockQty(what.quantity)}';
+    return null;
+  }
+}
+
+String _siteKey(StockSiteItem i) => '${i.itemId}|${i.lotNumber}';
+
 class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
   final _api = StockService.instance;
-  final _qty = TextEditingController();
+  final List<_MoveLine> _lines = [];
   final _reason = TextEditingController();
   bool _toStore = true;
   List<Farm>? _farms;
@@ -96,7 +115,6 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
   List<StockDriver> _drivers = [];
   List<StockSiteItem>? _onSite;
   late String? _fromId = widget.fromFarmId;
-  StockSiteItem? _what;
   String? _toFarmId;
   String? _toStoreId;
   String? _driverId;
@@ -110,7 +128,9 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
 
   @override
   void dispose() {
-    _qty.dispose();
+    for (final l in _lines) {
+      l.qty.dispose();
+    }
     _reason.dispose();
     super.dispose();
   }
@@ -138,14 +158,17 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
     if (id == null) return;
     setState(() {
       _onSite = null;
-      _what = null;
+      for (final l in _lines) {
+        l.qty.dispose();
+      }
+      _lines.clear();
     });
     try {
       final items = await _api.siteItems(id);
       if (mounted && _fromId == id) {
         setState(() {
           _onSite = items;
-          if (items.length == 1) _what = items.first;
+          if (items.length == 1) _lines.add(_MoveLine(items.first));
         });
       }
     } catch (e) {
@@ -163,40 +186,64 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
     stockSnack(context, 'Chauffeur « ${created.name} » créé', ok: true);
   }
 
-  double? get _quantity => double.tryParse(_qty.text.trim().replaceAll(',', '.'));
-
-  String? get _qtyProblem {
-    final q = _quantity;
-    if (_what == null || _qty.text.trim().isEmpty) return null;
-    if (q == null || q <= 0) return 'Quantité invalide';
-    if (q > _what!.quantity) return 'Au plus ${stockQty(_what!.quantity)} ${_what!.unit} sur place';
-    return null;
+  Future<void> _addWhat() async {
+    final picked = await showStockMultiPicker<StockSiteItem>(
+      context,
+      title: 'Matériel qui part',
+      items: _onSite ?? [],
+      keyOf: _siteKey,
+      labelOf: (i) => i.itemName,
+      subtitleOf: (i) => i.noLot ? '' : 'lot ${i.lotNumber}',
+      trailingOf: (i) => '${stockQty(i.quantity)} ${i.unit} sur place',
+      photoOf: (i) => i.photoFileId,
+      iconOf: (i) => i.categoryIcon,
+      already: {for (final l in _lines) _siteKey(l.what)},
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    setState(() => _lines.addAll(picked.map(_MoveLine.new)));
   }
 
   bool get _ready =>
       _fromId != null &&
-      _what != null &&
-      _quantity != null &&
-      _qtyProblem == null &&
+      _lines.isNotEmpty &&
+      _lines.every((l) => l.problem == null) &&
       (_toStore ? _toStoreId != null : _toFarmId != null);
 
   Future<void> _submit() async {
     if (!_ready) return;
+    final from = _farms!.firstWhere((f) => f.id == _fromId).name;
+    final to = _toStore
+        ? '🏬 ${_stores.firstWhere((s) => s.id == _toStoreId).name}'
+        : _farms!.firstWhere((f) => f.id == _toFarmId).name;
+    final ok = await stockConfirm(
+      context,
+      title: _toStore ? 'Valider ce retour ?' : 'Valider ce transfert ?',
+      lines: [
+        'Êtes-vous sûr de vouloir envoyer de $from vers $to :',
+        for (final l in _lines)
+          '• ${stockQty(l.quantity!)} ${l.what.unit} de ${l.what.itemName}'
+              '${l.what.noLot ? '' : ' (lot ${l.what.lotNumber})'}',
+        'Le matériel quitte $from tout de suite.',
+      ],
+      confirm: 'Oui, envoyer',
+    );
+    if (!ok || !mounted) return;
     try {
-      final t = await runBlocking(
+      final created = await runBlocking(
         context,
-        () => _api.createTransfer(
+        () => _api.createTransfers(
           fromFarmId: _fromId!,
-          itemId: _what!.itemId,
-          lotNumber: _what!.noLot ? null : _what!.lotNumber,
-          quantity: _quantity!,
+          lines: [
+            for (final l in _lines)
+              (itemId: l.what.itemId, lotNumber: l.what.noLot ? null : l.what.lotNumber, quantity: l.quantity!),
+          ],
           toFarmId: _toStore ? null : _toFarmId,
           toLocationId: _toStore ? _toStoreId : null,
           driverId: _driverId,
           reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
         ),
       );
-      if (mounted) Navigator.pop(context, t);
+      if (mounted) Navigator.pop(context, created);
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
     }
@@ -259,19 +306,6 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
                   },
                 ),
                 if (_fromId != null) ...[const SizedBox(height: 14), _whatField()],
-                if (_what != null) ...[
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _qty,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => setState(() {}),
-                    decoration: stockInput(
-                      'Quantité',
-                      suffix: _what!.unit,
-                      helper: '${stockQty(_what!.quantity)} ${_what!.unit} sur place',
-                    ).copyWith(errorText: _qtyProblem),
-                  ),
-                ],
                 const SizedBox(height: 14),
                 if (_toStore)
                   DropdownButtonFormField<String>(
@@ -350,25 +384,78 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
         style: TextStyle(color: StockColors.muted),
       );
     }
-    String key(StockSiteItem i) => '${i.itemId}|${i.lotNumber}';
-    return DropdownButtonFormField<String>(
-      initialValue: _what == null ? null : key(_what!),
-      isExpanded: true,
-      decoration: stockInput('Matériel'),
-      items: [
-        for (final i in items)
-          DropdownMenuItem(
-            value: key(i),
-            child: Text(
-              '${i.categoryIcon} ${i.itemName}${i.noLot ? '' : ' · ${i.lotNumber}'} · ${stockQty(i.quantity)} ${i.unit}',
-              overflow: TextOverflow.ellipsis,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'MATÉRIEL QUI PART (${_lines.length})',
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: .6,
+            color: StockColors.muted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (var n = 0; n < _lines.length; n++) _moveCard(n),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: StockColors.teal,
+            side: const BorderSide(color: StockColors.teal),
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: _lines.length >= items.length ? null : _addWhat,
+          icon: const Icon(Icons.playlist_add_rounded),
+          label: Text(_lines.isEmpty ? 'Choisir le matériel' : 'Ajouter d\'autre matériel'),
+        ),
+      ],
+    );
+  }
+
+  Widget _moveCard(int n) {
+    final l = _lines[n];
+    final w = l.what;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: StockColors.border),
+      ),
+      child: Row(
+        children: [
+          StockPhoto(fileId: w.photoFileId, fallback: w.categoryIcon, size: 40),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(w.itemName, style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  [if (!w.noLot) 'lot ${w.lotNumber}', '${stockQty(w.quantity)} ${w.unit} sur place'].join(' · '),
+                  style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                ),
+              ],
             ),
           ),
-      ],
-      onChanged: (v) => setState(() {
-        _what = items.firstWhere((i) => key(i) == v);
-        _qty.clear();
-      }),
+          SizedBox(
+            width: 110,
+            child: TextField(
+              controller: l.qty,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: stockInput('Quantité', suffix: w.unit).copyWith(isDense: true, errorText: l.problem),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Retirer',
+            icon: const Icon(Icons.close_rounded, size: 20, color: StockColors.muted),
+            onPressed: () => setState(() => _lines.removeAt(n).qty.dispose()),
+          ),
+        ],
+      ),
     );
   }
 }

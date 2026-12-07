@@ -335,14 +335,14 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
 
   Future<void> _request() async {
     final farmId = _ownFarmId;
-    final d = await Navigator.push<StockDelivery>(
+    final created = await Navigator.push<List<StockDelivery>>(
       context,
       MaterialPageRoute(
         builder: (_) => StockDeliveryFormScreen(initialFarmId: farmId, lockFarm: farmId != null),
       ),
     );
-    if (d == null || !mounted) return;
-    stockSnack(context, 'Demande ${d.number} envoyée : à expédier vers ${d.farmName}', ok: true);
+    if (created == null || created.isEmpty || !mounted) return;
+    stockSnack(context, stockRequestSentText(created), ok: true);
     _load();
   }
 

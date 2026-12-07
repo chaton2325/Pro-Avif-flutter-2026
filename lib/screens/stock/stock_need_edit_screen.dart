@@ -110,6 +110,38 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
     });
   }
 
+  /// Plusieurs besoins d'un coup : on coche les articles, puis une seule fenêtre pour leurs
+  /// quantités, le bâtiment et le motif communs.
+  Future<void> _addMany() async {
+    final picked = await showStockMultiPicker<StockItem>(
+      context,
+      title: 'Articles à demander',
+      items: _items.where((i) => i.isActive).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+      keyOf: (i) => i.id,
+      labelOf: (i) => i.name,
+      subtitleOf: (i) => i.categoryName ?? '',
+      trailingOf: (i) => 'stock ${stockQty(i.stock)} ${i.unit}',
+      photoOf: (i) => i.photoFileId,
+      iconOf: (i) => i.categoryIcon ?? '📦',
+      already: {for (final l in _lines ?? <StockNeedLine>[]) l.itemId},
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    final res = await showModalBottomSheet<List<StockNeedLine>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: StockColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => _ManySheet(items: picked, farms: _farms),
+    );
+    if (res == null || res.isEmpty || !mounted) return;
+    setState(() {
+      _lines!.addAll(res);
+      _dirty = true;
+    });
+    stockSnack(context, '${res.length} besoin(s) ajouté(s)', ok: true);
+  }
+
   void _remove(int index) => setState(() {
     _lines!.removeAt(index);
     _dirty = true;
@@ -300,9 +332,9 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                             foregroundColor: StockColors.tealDark,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
-                          onPressed: () => _editLine(),
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('Ajouter un besoin'),
+                          onPressed: _addMany,
+                          icon: const Icon(Icons.playlist_add_rounded),
+                          label: const Text('Ajouter des besoins'),
                         ),
                         const SizedBox(height: 14),
                         TextField(
@@ -623,6 +655,150 @@ class _LineSheetState extends State<_LineSheet> {
               child: Text(widget.line == null ? 'Ajouter' : 'Enregistrer'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Quantités de plusieurs articles cochés d'un coup, avec un bâtiment et un motif communs
+/// (chaque ligne reste modifiable ensuite, une par une).
+class _ManySheet extends StatefulWidget {
+  final List<StockItem> items;
+  final List<Farm> farms;
+
+  const _ManySheet({required this.items, required this.farms});
+
+  @override
+  State<_ManySheet> createState() => _ManySheetState();
+}
+
+class _ManySheetState extends State<_ManySheet> {
+  late final _qty = {for (final i in widget.items) i.id: TextEditingController()};
+  final _reason = TextEditingController();
+  String? _farmId;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in _qty.values) {
+      c.dispose();
+    }
+    _reason.dispose();
+    super.dispose();
+  }
+
+  double? _q(String id) => double.tryParse(_qty[id]!.text.trim().replaceAll(',', '.'));
+
+  void _ok() {
+    final bad = widget.items.where((i) => (_q(i.id) ?? 0) <= 0).toList();
+    if (bad.isNotEmpty) {
+      setState(() => _error = 'Quantité manquante ou invalide : ${bad.map((i) => i.name).join(', ')}');
+      return;
+    }
+    final farm = widget.farms.where((f) => f.id == _farmId).firstOrNull;
+    final reason = _reason.text.trim().isEmpty ? null : _reason.text.trim();
+    Navigator.pop(context, [
+      for (final i in widget.items)
+        StockNeedLine(
+          itemId: i.id,
+          itemName: i.name,
+          unit: i.unit,
+          categoryIcon: i.categoryIcon ?? '📦',
+          photoFileId: i.photoFileId,
+          farmId: farm?.id,
+          farmName: farm?.name,
+          quantity: _q(i.id)!,
+          reason: reason,
+          stockAtCreation: i.stock,
+          threshold: i.minThreshold,
+        ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .9),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${widget.items.length} besoin(s) à ajouter',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                initialValue: _farmId,
+                isExpanded: true,
+                decoration: stockInput(
+                  'Pour le bâtiment (facultatif, pour tous)',
+                  helper: _farmId == null
+                      ? 'Sans bâtiment : réapprovisionnement du magasin'
+                      : 'Accordés, ils deviendront des livraisons à expédier vers ce bâtiment',
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('— Aucun (magasin) —')),
+                  for (final f in widget.farms) DropdownMenuItem<String?>(value: f.id, child: Text(f.name)),
+                ],
+                onChanged: (v) => setState(() => _farmId = v),
+              ),
+              const SizedBox(height: 12),
+              for (final i in widget.items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      StockPhoto(fileId: i.photoFileId, fallback: i.categoryIcon ?? '📦', size: 38),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(i.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(
+                              'stock ${stockQty(i.stock)} ${i.unit}',
+                              style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        width: 110,
+                        child: TextField(
+                          controller: _qty[i.id],
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: stockInput('Quantité', suffix: i.unit).copyWith(isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _reason,
+                decoration: stockInput('Motif (pour tous)', hint: 'ex. vaccination Tomdjo 3 le 12/12, nouvelle bande…'),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!, style: const TextStyle(color: Color(0xFF9B1C1C))),
+              ],
+              const SizedBox(height: 16),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: StockColors.teal,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _ok,
+                child: Text('Ajouter ${widget.items.length} besoin(s)'),
+              ),
+            ],
+          ),
         ),
       ),
     );

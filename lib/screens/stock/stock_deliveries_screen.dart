@@ -93,14 +93,14 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   }
 
   Future<void> _new() async {
-    final d = await Navigator.push<StockDelivery>(
+    final created = await Navigator.push<List<StockDelivery>>(
       context,
       MaterialPageRoute(
         builder: (_) => StockDeliveryFormScreen(initialFarmId: widget.farmId, lockFarm: widget.farmId != null),
       ),
     );
-    if (d == null || !mounted) return;
-    stockSnack(context, 'Demande ${d.number} envoyée : à expédier vers ${d.farmName}', ok: true);
+    if (created == null || created.isEmpty || !mounted) return;
+    stockSnack(context, stockRequestSentText(created), ok: true);
     _tabs.animateTo(0);
     _loadAll();
   }

@@ -69,12 +69,66 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
     setState(() => index == null ? _lines.add(line) : _lines[index] = line);
   }
 
+  /// Plusieurs articles reçus d'un coup : on les coche, puis on saisit chaque lot à la suite
+  /// (n° de lot, péremption, rangement, quantité). Un article peut être recoché pour un 2e lot.
+  Future<void> _addItems() async {
+    final picked = await showStockMultiPicker<StockItem>(
+      context,
+      title: 'Articles reçus',
+      items: (_items ?? []).where((i) => i.isActive).toList(),
+      keyOf: (i) => i.id,
+      labelOf: (i) => i.name,
+      subtitleOf: (i) => [i.categoryName ?? '', if (i.requiresFridge) '❄ frigo'].where((x) => x.isNotEmpty).join(' · '),
+      trailingOf: (i) => i.unit,
+      photoOf: (i) => i.photoFileId,
+      iconOf: (i) => i.categoryIcon ?? '📦',
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    var added = 0;
+    for (var n = 0; n < picked.length; n++) {
+      final line = await showModalBottomSheet<ReceptionLine>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: StockColors.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+        builder: (_) => _LineSheet(
+          items: _items ?? [],
+          locations: _locations,
+          presetItem: picked[n],
+          step: picked.length > 1 ? '${n + 1} / ${picked.length}' : null,
+        ),
+      );
+      if (!mounted) return;
+      if (line == null) break; // fermé : on s'arrête là, le reste n'est pas ajouté
+      setState(() => _lines.add(line));
+      added++;
+    }
+    if (added < picked.length && mounted) {
+      stockSnack(
+        context,
+        '${picked.length - added} article(s) non ajouté(s) : appuyez sur « Ajouter des articles » pour les saisir.',
+      );
+    }
+  }
+
   Future<void> _submit() async {
     if (_lines.isEmpty) {
       setState(() => _error = 'Ajoutez au moins un lot reçu');
       return;
     }
     String? clean(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    final ok = await stockConfirm(
+      context,
+      title: 'Envoyer cette réception ?',
+      lines: [
+        'Êtes-vous sûr de vouloir envoyer pour validation ${_lines.length} lot(s) reçu(s) :',
+        for (final l in _lines.take(10)) '• ${stockQty(l.quantity)} ${l.unit} de ${l.itemName} → ${l.locationName}',
+        if (_lines.length > 10) '… et ${_lines.length - 10} autre(s)',
+        "Rien n'entre en stock avant la validation du comptable.",
+      ],
+      confirm: 'Oui, envoyer',
+    );
+    if (!ok || !mounted) return;
     try {
       final saved = await runBlocking(
         context,
@@ -154,12 +208,12 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 13),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: (_items ?? []).isEmpty ? null : () => _editLine(),
-                  icon: const Icon(Icons.add_rounded),
+                  onPressed: (_items ?? []).isEmpty ? null : _addItems,
+                  icon: const Icon(Icons.playlist_add_rounded),
                   label: Text(
                     (_items ?? []).isEmpty && _items != null
                         ? "Aucun article : créez-les d'abord dans Paramétrage"
-                        : 'Ajouter un lot',
+                        : 'Ajouter des articles reçus',
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -236,18 +290,26 @@ class _LineSheet extends StatefulWidget {
   final List<StockItem> items;
   final List<StockLocation> locations;
   final ReceptionLine? initial;
+  final StockItem? presetItem; // article déjà coché dans la liste (saisie à la suite)
+  final String? step; // « 2 / 5 »
 
-  const _LineSheet({required this.items, required this.locations, this.initial});
+  const _LineSheet({required this.items, required this.locations, this.initial, this.presetItem, this.step});
 
   @override
   State<_LineSheet> createState() => _LineSheetState();
 }
 
 class _LineSheetState extends State<_LineSheet> {
-  late StockItem? _item = widget.items.where((i) => i.id == widget.initial?.itemId).firstOrNull;
+  late StockItem? _item = widget.presetItem ?? widget.items.where((i) => i.id == widget.initial?.itemId).firstOrNull;
+  late String? _locationId = widget.initial?.locationId ?? _onlyPlace;
+
+  String? get _onlyPlace {
+    final p = _places;
+    return p.length == 1 ? p.first.id : null;
+  }
+
   late final _lot = TextEditingController(text: widget.initial?.noLot == false ? widget.initial!.lotNumber : '');
   late DateTime? _expiry = widget.initial?.expiryDate == null ? null : DateTime.tryParse(widget.initial!.expiryDate!);
-  late String? _locationId = widget.initial?.locationId;
   late final _qty = TextEditingController(text: widget.initial == null ? '' : stockQty(widget.initial!.quantity));
   late final _qtyBl = TextEditingController(
     text: widget.initial?.quantityDelivered == null ? '' : stockQty(widget.initial!.quantityDelivered!),
@@ -359,7 +421,11 @@ class _LineSheetState extends State<_LineSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                widget.initial == null ? 'Lot reçu' : 'Modifier le lot',
+                widget.initial != null
+                    ? 'Modifier le lot'
+                    : widget.step == null
+                    ? 'Lot reçu'
+                    : 'Lot reçu · ${widget.step}',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
@@ -520,7 +586,13 @@ class _LineSheetState extends State<_LineSheet> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: _ok,
-                child: Text(widget.initial == null ? 'Ajouter ce lot' : 'Enregistrer'),
+                child: Text(
+                  widget.initial != null
+                      ? 'Enregistrer'
+                      : widget.step == null || widget.step!.startsWith(widget.step!.split(' / ').last)
+                      ? 'Ajouter ce lot'
+                      : 'Ajouter ce lot et passer au suivant',
+                ),
               ),
             ],
           ),

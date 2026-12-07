@@ -146,6 +146,22 @@ class StockService {
     ),
   );
 
+  /// Plusieurs articles d'un coup pour un bâtiment : une livraison « à expédier » par article.
+  Future<List<StockDelivery>> createDeliveries({
+    required String farmId,
+    required List<({String itemId, double quantity})> lines,
+    String? note,
+  }) async => [
+    for (final m in await _post('/deliveries/batch', {
+      'farmId': farmId,
+      'note': note,
+      'lines': [
+        for (final l in lines) {'itemId': l.itemId, 'quantity': l.quantity},
+      ],
+    }) as List)
+      StockDelivery.fromMap(Map<String, dynamic>.from(m)),
+  ];
+
   /// Expédition : lot, quantité et chauffeur ; la quantité sort du stock, la livraison part en route.
   Future<StockDelivery> shipDelivery(
     String id, {
@@ -230,6 +246,28 @@ class StockService {
       StockTransfer.fromMap(Map<String, dynamic>.from(await _get('/transfers/$id')));
 
   /// Matériel qui quitte un bâtiment : vers un autre bâtiment (toFarmId) ou retour au magasin (toLocationId).
+  /// Plusieurs matériels d'un coup, même départ et même destination : un transfert par ligne.
+  Future<List<StockTransfer>> createTransfers({
+    required String fromFarmId,
+    required List<({String itemId, String? lotNumber, double quantity})> lines,
+    String? toFarmId,
+    String? toLocationId,
+    String? driverId,
+    String? reason,
+  }) async => [
+    for (final m in await _post('/transfers/batch', {
+      'fromFarmId': fromFarmId,
+      'lines': [
+        for (final l in lines) {'itemId': l.itemId, 'lotNumber': l.lotNumber, 'quantity': l.quantity},
+      ],
+      'toFarmId': toFarmId,
+      'toLocationId': toLocationId,
+      'driverId': driverId,
+      'reason': reason,
+    }) as List)
+      StockTransfer.fromMap(Map<String, dynamic>.from(m)),
+  ];
+
   Future<StockTransfer> createTransfer({
     required String fromFarmId,
     required String itemId,
