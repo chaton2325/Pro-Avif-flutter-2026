@@ -14,8 +14,10 @@ import 'stock_delivery_form_screen.dart';
 /// stock.livrer crée les demandes et corrige une erreur par un retour.
 class StockDeliveriesScreen extends StatefulWidget {
   final bool isAdmin;
+  final String? farmId; // « Mes demandes » : seulement ce bâtiment
+  final String? farmName;
 
-  const StockDeliveriesScreen({super.key, this.isAdmin = false});
+  const StockDeliveriesScreen({super.key, this.isAdmin = false, this.farmId, this.farmName});
 
   @override
   State<StockDeliveriesScreen> createState() => _StockDeliveriesScreenState();
@@ -35,6 +37,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   bool get _canDeliver => widget.isAdmin || PermissionService.instance.can('stock.livrer');
   bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
   bool get _canShip => widget.isAdmin || PermissionService.instance.can('stock.expedier');
+  bool get _canRequest => _canDeliver || PermissionService.instance.can('stock.demander');
 
   @override
   void initState() {
@@ -49,8 +52,8 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   }
 
   Future<(int, Map<String, int>, List<StockDelivery>)> _fetch(String key, {int skip = 0}) => key == 'gaps'
-      ? _api.deliveries(gaps: true, skip: skip, limit: _page)
-      : _api.deliveries(status: key, skip: skip, limit: _page);
+      ? _api.deliveries(gaps: true, farmId: widget.farmId, skip: skip, limit: _page)
+      : _api.deliveries(status: key, farmId: widget.farmId, skip: skip, limit: _page);
 
   Future<void> _loadAll() async {
     try {
@@ -92,7 +95,9 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   Future<void> _new() async {
     final d = await Navigator.push<StockDelivery>(
       context,
-      MaterialPageRoute(builder: (_) => const StockDeliveryFormScreen()),
+      MaterialPageRoute(
+        builder: (_) => StockDeliveryFormScreen(initialFarmId: widget.farmId, lockFarm: widget.farmId != null),
+      ),
     );
     if (d == null || !mounted) return;
     stockSnack(context, 'Demande ${d.number} envoyée : à expédier vers ${d.farmName}', ok: true);
@@ -123,11 +128,17 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
       appBar: AppBar(
         backgroundColor: StockColors.tealDark,
         foregroundColor: Colors.white,
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Livraisons', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            Text('Sorties vers les bâtiments', style: TextStyle(fontSize: 12, color: Colors.white70)),
+            Text(
+              widget.farmId == null ? 'Livraisons' : 'Mes demandes de matériel',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            Text(
+              widget.farmId == null ? 'Sorties vers les bâtiments' : (widget.farmName ?? 'Mon bâtiment'),
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+            ),
           ],
         ),
         bottom: TabBar(
@@ -147,13 +158,13 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           ],
         ),
       ),
-      floatingActionButton: _canDeliver
+      floatingActionButton: _canRequest
           ? FloatingActionButton.extended(
               backgroundColor: StockColors.teal,
               foregroundColor: Colors.white,
               onPressed: _new,
               icon: const Icon(Icons.local_shipping_outlined),
-              label: const Text('Demander une livraison'),
+              label: Text(widget.farmId == null ? 'Demander une livraison' : 'Demander du matériel'),
             )
           : null,
       body: _error != null

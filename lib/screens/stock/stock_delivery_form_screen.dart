@@ -12,7 +12,10 @@ import '../../widgets/stock_widgets.dart';
 /// encore du stock : la livraison attend « À EXPÉDIER » que l'expéditeur choisisse le lot et le
 /// chauffeur et la fasse partir (écran de détail de la livraison).
 class StockDeliveryFormScreen extends StatefulWidget {
-  const StockDeliveryFormScreen({super.key});
+  final String? initialFarmId; // bâtiment déjà choisi (ex. celui du compte)
+  final bool lockFarm; // le compte ne demande que pour son bâtiment
+
+  const StockDeliveryFormScreen({super.key, this.initialFarmId, this.lockFarm = false});
 
   @override
   State<StockDeliveryFormScreen> createState() => _StockDeliveryFormScreenState();
@@ -24,7 +27,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
   final _note = TextEditingController();
   List<Farm>? _farms;
   List<StockItem> _items = [];
-  String? _farmId;
+  late String? _farmId = widget.initialFarmId;
   StockItem? _item;
   String? _error;
 
@@ -152,7 +155,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                   isExpanded: true,
                   decoration: stockInput('Bâtiment de destination'),
                   items: [for (final f in farms) DropdownMenuItem(value: f.id!, child: Text(f.name))],
-                  onChanged: (v) => setState(() => _farmId = v),
+                  onChanged: widget.lockFarm ? null : (v) => setState(() => _farmId = v),
                 ),
                 const SizedBox(height: 14),
                 _itemField(),

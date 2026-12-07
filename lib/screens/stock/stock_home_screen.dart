@@ -5,6 +5,8 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
+import '../../services/mongo_service.dart';
+import 'stock_delivery_form_screen.dart';
 import 'stock_item_form_screen.dart';
 import 'stock_location_form_screen.dart';
 import 'stock_settings_screen.dart';
@@ -51,6 +53,7 @@ const _spaces = [
     'stock.valider_reception',
   ], 'M2'),
   _StockSpace('Livraisons', 'Demandes, expédition, réception au bâtiment', Icons.local_shipping_outlined, [
+    'stock.demander',
     'stock.livrer',
     'stock.expedier',
     'stock.recevoir',
@@ -72,6 +75,7 @@ const _spaces = [
 
 /// Liste des permissions du module (pour savoir si un compte doit voir l'entrée « Stock »).
 const stockPermissionKeys = [
+  'stock.demander',
   'stock.voir',
   'stock.parametrer',
   'stock.receptionner',
@@ -79,6 +83,7 @@ const stockPermissionKeys = [
   'stock.deplacer',
   'stock.livrer',
   'stock.expedier',
+  'stock.recevoir',
   'stock.temperatures',
   'stock.besoins',
   'stock.besoins.valider',
@@ -165,7 +170,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     'M2' => StockReceptionsScreen(isAdmin: widget.isAdmin),
     'MAG' => StockStoresScreen(isAdmin: widget.isAdmin),
     'M3' => StockCatalogScreen(isAdmin: widget.isAdmin),
-    'M4' => StockDeliveriesScreen(isAdmin: widget.isAdmin),
+    'M4' => StockDeliveriesScreen(isAdmin: widget.isAdmin, farmId: _requestsOnlyFarmId),
     'M5' => StockMaterialScreen(isAdmin: widget.isAdmin),
     'M7' => StockNeedsScreen(isAdmin: widget.isAdmin),
     'M8' => StockTrackingScreen(isAdmin: widget.isAdmin),
@@ -207,6 +212,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                 child: Center(child: CircularProgressIndicator(color: StockColors.teal)),
               )
             else ...[
+              if (_canRequest) SliverToBoxAdapter(child: _requestCard()),
               if (_canSetup) SliverToBoxAdapter(child: _quickActions()),
               SliverToBoxAdapter(child: _categories(_meta!)),
               SliverToBoxAdapter(child: _sectionTitle('Espaces')),
@@ -310,6 +316,112 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   );
 
   bool get _canSetup => widget.isAdmin || _perms.can('stock.parametrer');
+
+  /// Demander du matériel (ravitaillement d'un bâtiment) : stock.demander, ou stock.livrer.
+  bool get _canRequest => widget.isAdmin || _perms.canAny(['stock.demander', 'stock.livrer']);
+
+  /// Un compte qui demande seulement (sans livrer ni expédier) le fait pour SON bâtiment.
+  String? get _ownFarmId {
+    if (widget.isAdmin || _perms.canAny(['stock.livrer', 'stock.expedier'])) return null;
+    return MongoService().currentUser?.farmId;
+  }
+
+  /// Compte qui ne fait que DEMANDER (ni livrer, ni expédier, ni recevoir) : les Livraisons ne
+  /// montrent que les demandes de son bâtiment.
+  String? get _requestsOnlyFarmId {
+    if (widget.isAdmin || _perms.canAny(['stock.livrer', 'stock.expedier', 'stock.recevoir'])) return null;
+    return MongoService().currentUser?.farmId;
+  }
+
+  Future<void> _request() async {
+    final farmId = _ownFarmId;
+    final d = await Navigator.push<StockDelivery>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StockDeliveryFormScreen(initialFarmId: farmId, lockFarm: farmId != null),
+      ),
+    );
+    if (d == null || !mounted) return;
+    stockSnack(context, 'Demande ${d.number} envoyée : à expédier vers ${d.farmName}', ok: true);
+    _load();
+  }
+
+  Future<void> _myRequests() async {
+    final farmId = _ownFarmId;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StockDeliveriesScreen(isAdmin: widget.isAdmin, farmId: farmId),
+      ),
+    );
+    _load();
+  }
+
+  /// Carte bien visible : demander à être ravitaillé en matériel, et suivre ses demandes.
+  Widget _requestCard() {
+    const orange = Color(0xFFE07B12);
+    final mine = _ownFarmId != null;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: orange, width: 2),
+        boxShadow: [BoxShadow(color: orange.withValues(alpha: .12), blurRadius: 10, offset: const Offset(0, 3))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.outbox_rounded, color: orange, size: 20),
+              SizedBox(width: 6),
+              Text(
+                'BESOIN DE MATÉRIEL ?',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, letterSpacing: .5, color: orange),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            mine
+                ? 'Demandez ce qu\'il faut à votre bâtiment : le magasin l\'expédie.'
+                : 'Demandez du matériel pour un bâtiment : le magasin l\'expédie.',
+            style: const TextStyle(fontSize: 12.5, color: StockColors.muted),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: orange,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: _request,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Demander du matériel', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: orange,
+                  side: const BorderSide(color: orange),
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _myRequests,
+                child: Text(mine ? 'Mes demandes' : 'Suivi'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Crée un article directement depuis l'accueil (catégorie déjà choisie si [categoryId]).
   Future<void> _newItem([String? categoryId]) async {
