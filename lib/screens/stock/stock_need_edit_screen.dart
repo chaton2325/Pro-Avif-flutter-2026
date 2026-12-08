@@ -146,10 +146,21 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
     stockSnack(context, '${res.length} besoin(s) ajouté(s)', ok: true);
   }
 
-  void _remove(int index) => setState(() {
-    _lines!.removeAt(index);
-    _dirty = true;
-  });
+  Future<void> _remove(int index) async {
+    final l = _lines![index];
+    final ok = await stockConfirm(
+      context,
+      title: 'Retirer ce produit de la liste ?',
+      lines: ['Êtes-vous sûr de vouloir retirer ${stockQty(l.quantity)} ${l.unit} de ${l.itemName} de la liste ?'],
+      confirm: 'Oui, retirer',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _lines!.removeAt(index);
+      _dirty = true;
+    });
+  }
 
   Future<bool> _save({bool quiet = false}) async {
     try {
@@ -180,9 +191,9 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
     final lines = _lines!;
     final ok = await stockConfirm(
       context,
-      title: 'Envoyer à la direction ?',
+      title: 'Envoyer la liste à la direction ?',
       lines: [
-        'Êtes-vous sûr de vouloir envoyer ${lines.length} besoin(s) à la direction ?',
+        'Êtes-vous sûr de vouloir envoyer cette liste de ${lines.length} produit(s) à la direction ?',
         for (final l in lines.take(8))
           '• ${stockQty(l.quantity)} ${l.unit} ${l.itemName}${l.farmName == null ? '' : ' → ${l.farmName}'}',
         if (lines.length > 8) '… et ${lines.length - 8} autre(s)',
@@ -207,18 +218,14 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
   }
 
   Future<void> _abandon() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Abandonner ce brouillon ?'),
-        content: const Text('La liste sera supprimée. Rien n\'a encore été envoyé.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Non')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Abandonner')),
-        ],
-      ),
+    final ok = await stockConfirm(
+      context,
+      title: 'Abandonner ce brouillon ?',
+      lines: ['La liste et ses ${_lines?.length ?? 0} produit(s) seront supprimés. Rien n\'a encore été envoyé.'],
+      confirm: 'Oui, abandonner',
+      danger: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     if (_id == null) {
       Navigator.pop(context, _changed);
       return;
@@ -318,27 +325,46 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
                       children: [
+                        _summary(lines),
                         if (lines.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 30),
-                            child: Text(
-                              'Aucun article sensible sous son seuil.\nAjoutez les besoins prévus (vaccination, '
-                              'nouvelle bande, matériel).',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: StockColors.muted, height: 1.4),
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: StockColors.border),
+                            ),
+                            child: const Column(
+                              children: [
+                                Icon(Icons.playlist_add_rounded, size: 38, color: StockColors.muted),
+                                SizedBox(height: 6),
+                                Text(
+                                  'La liste est vide.\nAjoutez tous les produits dont vous avez besoin : '
+                                  'vous pouvez en cocher plusieurs d\'un coup.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: StockColors.muted, height: 1.4),
+                                ),
+                              ],
                             ),
                           ),
                         for (var i = 0; i < lines.length; i++)
                           if (_matches(lines[i])) _lineCard(i, lines[i]),
                         const SizedBox(height: 4),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: StockColors.tealDark,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: lines.isEmpty ? StockColors.teal : Colors.white,
+                            foregroundColor: lines.isEmpty ? Colors.white : StockColors.teal,
+                            side: const BorderSide(color: StockColors.teal, width: 1.5),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: _addMany,
-                          icon: const Icon(Icons.playlist_add_rounded),
-                          label: const Text('Ajouter des besoins'),
+                          icon: const Icon(Icons.add_circle_outline_rounded),
+                          label: Text(
+                            lines.isEmpty ? 'Ajouter des produits à la liste' : 'Ajouter d\'autres produits',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
                         ),
                         const SizedBox(height: 14),
                         TextField(
@@ -362,12 +388,55 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                         ),
                         onPressed: _send,
                         icon: const Icon(Icons.send_rounded),
-                        label: const Text('Envoyer à la direction'),
+                        label: Text(
+                          lines.isEmpty
+                              ? 'Envoyer à la direction'
+                              : 'Envoyer la liste (${lines.length} produit${lines.length > 1 ? 's' : ''})',
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                        ),
                       ),
                     ),
                   ),
                 ],
               ),
+      ),
+    );
+  }
+
+  /// En-tête : combien de produits dans la liste, pour combien de bâtiments.
+  Widget _summary(List<StockNeedLine> lines) {
+    final farms = {for (final l in lines) l.farmName}.whereType<String>().toList()..sort();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: StockColors.tealTint, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        children: [
+          const Icon(Icons.checklist_rounded, color: StockColors.tealDark),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  lines.isEmpty
+                      ? 'Une liste = plusieurs produits'
+                      : 'Cette liste contient ${lines.length} produit${lines.length > 1 ? 's' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w800, color: StockColors.tealDark),
+                ),
+                Text(
+                  lines.isEmpty
+                      ? 'Ajoutez tout ce qu\'il vous faut, puis envoyez la liste en une fois. '
+                            'La direction validera toute la liste.'
+                      : farms.isEmpty
+                      ? 'Touchez un produit pour changer sa quantité ou son bâtiment.'
+                      : 'Pour : ${farms.join(', ')} · touchez un produit pour le modifier.',
+                  style: const TextStyle(fontSize: 12.5, color: StockColors.tealDark, height: 1.35),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -418,6 +487,15 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
           ),
           child: Row(
             children: [
+              CircleAvatar(
+                radius: 11,
+                backgroundColor: StockColors.tealTint,
+                child: Text(
+                  '${index + 1}',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: StockColors.tealDark),
+                ),
+              ),
+              const SizedBox(width: 8),
               StockPhoto(fileId: l.photoFileId, fallback: l.categoryIcon, size: 44),
               const SizedBox(width: 10),
               Expanded(
@@ -441,7 +519,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                     ),
                     Text(
                       [
-                        l.farmName != null ? '→ ${l.farmName}' : 'sans bâtiment',
+                        l.farmName != null ? '🏠 ${l.farmName}' : 'pour le magasin',
                         l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
                       ].join(' · '),
@@ -452,10 +530,13 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                   ],
                 ),
               ),
-              Text('${stockQty(l.quantity)} ${l.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(
+                '${stockQty(l.quantity)} ${l.unit}',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: StockColors.tealDark),
+              ),
               IconButton(
-                tooltip: 'Retirer',
-                icon: const Icon(Icons.close_rounded, color: StockColors.muted, size: 20),
+                tooltip: 'Retirer ce produit',
+                icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFF9B1C1C), size: 22),
                 onPressed: () => _remove(index),
               ),
             ],

@@ -1249,6 +1249,8 @@ class StockNeed {
   final int autoCount;
   final int grantedCount;
   final int refusedCount;
+  final List<StockNeedLine> preview; // premiers produits (carte de la liste)
+  final List<String> farms; // bâtiments concernés
 
   StockNeed({
     required this.id,
@@ -1268,6 +1270,8 @@ class StockNeed {
     this.autoCount = 0,
     this.grantedCount = 0,
     this.refusedCount = 0,
+    this.preview = const [],
+    this.farms = const [],
   });
 
   bool get draft => status == 'draft';
@@ -1296,6 +1300,12 @@ class StockNeed {
           (m['grantedCount'] as num?)?.toInt() ??
           lines.where((l) => l.decision == 'granted' || l.decision == 'reduced').length,
       refusedCount: (m['refusedCount'] as num?)?.toInt() ?? lines.where((l) => l.decision == 'refused').length,
+      preview: m['preview'] == null
+          ? lines.take(4).toList()
+          : [for (final l in m['preview'] as List) StockNeedLine.fromMap(Map<String, dynamic>.from(l))],
+      farms: m['farms'] == null
+          ? ({for (final l in lines) l.farmName}.whereType<String>().toList()..sort())
+          : [for (final f in m['farms'] as List) f.toString()],
     );
   }
 }

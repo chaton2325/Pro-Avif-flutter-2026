@@ -223,43 +223,130 @@ class _StockNeedsScreenState extends State<StockNeedsScreen> with SingleTickerPr
     };
     final sub = switch (n.status) {
       'validated' =>
-        '${n.grantedCount} accordée(s) · ${n.refusedCount} refusée(s) · par ${n.validatedBy ?? '?'}'
-            '${n.validatedAt == null ? '' : ' le ${fmt.format(n.validatedAt!)}'}',
-      'sent' => 'envoyée par ${n.sentBy ?? '?'}${n.sentAt == null ? '' : ' le ${fmt.format(n.sentAt!)}'}',
-      _ => 'par ${n.createdBy}${n.updatedAt == null ? '' : ' · modifiée le ${fmt.format(n.updatedAt!)}'}',
+        'Validée par ${n.validatedBy ?? '?'}${n.validatedAt == null ? '' : ' le ${fmt.format(n.validatedAt!)}'}',
+      'sent' => 'Envoyée par ${n.sentBy ?? '?'}${n.sentAt == null ? '' : ' le ${fmt.format(n.sentAt!)}'}',
+      _ => 'Préparée par ${n.createdBy}${n.updatedAt == null ? '' : ' · modifiée le ${fmt.format(n.updatedAt!)}'}',
     };
+    final more = n.linesCount - n.preview.length;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           onTap: () => _open(n),
           child: Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: StockColors.border),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: n.sent && _canValidate ? const Color(0xFFF1D28F) : StockColors.border),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${n.number} · ${n.linesCount} ligne${n.linesCount > 1 ? 's' : ''}'
-                        '${n.autoCount > 0 ? ' (${n.autoCount} auto)' : ''}',
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                Row(
+                  children: [
+                    const Icon(Icons.checklist_rounded, color: StockColors.tealDark, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: n.number,
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            TextSpan(
+                              text: '  ·  ${n.linesCount} produit${n.linesCount > 1 ? 's' : ''}',
+                              style: const TextStyle(color: StockColors.muted, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                        style: const TextStyle(fontSize: 15),
                       ),
-                      const SizedBox(height: 2),
-                      Text(sub, style: const TextStyle(fontSize: 12, color: StockColors.muted)),
-                    ],
-                  ),
+                    ),
+                    StockTag(tag, background: bg, foreground: fg),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                StockTag(tag, background: bg, foreground: fg),
+                const SizedBox(height: 10),
+                // Les produits de la liste, en un coup d'œil.
+                for (final l in n.preview)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        StockPhoto(fileId: l.photoFileId, fallback: l.categoryIcon, size: 30),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            l.itemName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              decoration: l.decision == 'refused' ? TextDecoration.lineThrough : null,
+                              color: l.decision == 'refused' ? StockColors.muted : StockColors.ink,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          n.validated && l.decision != null
+                              ? (l.decision == 'refused'
+                                    ? 'refusé'
+                                    : '${stockQty(l.grantedQuantity ?? 0)} / ${stockQty(l.quantity)} ${l.unit}')
+                              : '${stockQty(l.quantity)} ${l.unit}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: switch (l.decision) {
+                              'refused' => const Color(0xFF9B1C1C),
+                              'reduced' => StockColors.warn,
+                              'granted' => StockColors.ok,
+                              _ => StockColors.tealDark,
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (more > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 40, bottom: 4),
+                    child: Text(
+                      '+ $more autre${more > 1 ? 's' : ''} produit${more > 1 ? 's' : ''}',
+                      style: const TextStyle(fontSize: 12.5, color: StockColors.teal, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                if (n.farms.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '🏠 ${n.farms.join(', ')}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                    ),
+                  ),
+                const Divider(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(sub, style: const TextStyle(fontSize: 12, color: StockColors.muted)),
+                    ),
+                    if (n.validated)
+                      Text(
+                        '${n.grantedCount} accordé${n.grantedCount > 1 ? 's' : ''} · ${n.refusedCount} refusé${n.refusedCount > 1 ? 's' : ''}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StockColors.ok),
+                      )
+                    else
+                      Text(
+                        n.sent && _canValidate ? 'Ouvrir pour valider ›' : 'Ouvrir ›',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: StockColors.teal),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -269,8 +356,10 @@ class _StockNeedsScreenState extends State<StockNeedsScreen> with SingleTickerPr
   }
 }
 
-/// Liste envoyée ou validée (maquette écran 22). La direction (stock.besoins.valider) accorde,
-/// réduit ou refuse chaque ligne, avec un commentaire, puis valide la liste.
+/// Liste envoyée ou validée (maquette écran 22). La direction (stock.besoins.valider) voit tous
+/// les produits de la liste avec la quantité demandée, déjà reprise comme quantité accordée :
+/// elle la garde (accordé), la baisse (réduit) ou la met à 0 (refusé), puis valide TOUTE la
+/// liste en une fois.
 class StockNeedDetailScreen extends StatefulWidget {
   final String needId;
   final bool canValidate;
@@ -282,10 +371,27 @@ class StockNeedDetailScreen extends StatefulWidget {
   State<StockNeedDetailScreen> createState() => _StockNeedDetailScreenState();
 }
 
+/// Saisie de la direction pour une ligne : quantité accordée (pré-remplie avec la quantité
+/// demandée) et commentaire facultatif.
 class _Decision {
-  String? decision; // granted | reduced | refused
-  final TextEditingController qty = TextEditingController();
+  final TextEditingController qty;
   final TextEditingController note = TextEditingController();
+  bool showNote = false;
+
+  _Decision(StockNeedLine l) : qty = TextEditingController(text: stockQty(l.quantity));
+
+  double? get value {
+    final t = qty.text.trim().replaceAll(' ', '').replaceAll(',', '.');
+    return t.isEmpty ? null : double.tryParse(t);
+  }
+
+  /// granted | reduced | refused, ou null si la quantité n'est pas valable.
+  String? decisionFor(StockNeedLine l) {
+    final v = value;
+    if (v == null || v < 0 || v > l.quantity) return null;
+    if (v == 0) return 'refused';
+    return v == l.quantity ? 'granted' : 'reduced';
+  }
 }
 
 class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
@@ -319,7 +425,7 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
       setState(() {
         _n = n;
         for (final l in n.lines) {
-          _dec.putIfAbsent(l.id, _Decision.new);
+          _dec.putIfAbsent(l.id, () => _Decision(l));
         }
         _error = null;
       });
@@ -330,6 +436,13 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
 
   bool get _editing => widget.canValidate && (_n?.sent ?? false);
 
+  /// Remet toutes les quantités à la quantité demandée (tout accorder).
+  void _grantAll() => setState(() {
+    for (final l in _n!.lines) {
+      _dec[l.id]!.qty.text = stockQty(l.quantity);
+    }
+  });
+
   Future<void> _validate() async {
     final n = _n!;
     final out = <Map<String, dynamic>>[];
@@ -337,32 +450,20 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
     for (var i = 0; i < n.lines.length; i++) {
       final l = n.lines[i];
       final d = _dec[l.id]!;
-      if (d.decision == null) {
-        stockSnack(context, 'Ligne ${i + 1} (${l.itemName}) : choisissez Accorder, Réduire ou Refuser');
+      final decision = d.decisionFor(l);
+      if (decision == null) {
+        stockSnack(
+          context,
+          '${l.itemName} : quantité accordée entre 0 et ${stockQty(l.quantity)} ${l.unit} (0 = refusé)',
+        );
         return;
       }
-      double? q;
-      var decision = d.decision!;
-      if (decision == 'reduced') {
-        q = double.tryParse(d.qty.text.trim().replaceAll(',', '.'));
-        if (q == null || q <= 0) {
-          stockSnack(context, 'Ligne ${i + 1} (${l.itemName}) : indiquez la quantité accordée');
-          return;
-        }
-        if (q > l.quantity) {
-          stockSnack(
-            context,
-            'Ligne ${i + 1} (${l.itemName}) : pas plus que la quantité demandée (${stockQty(l.quantity)} ${l.unit})',
-          );
-          return;
-        }
-        if (q == l.quantity) decision = 'granted'; // toute la quantité : accordée
-      }
-      summary.add((l, decision, decision == 'granted' ? l.quantity : (decision == 'reduced' ? q! : 0)));
+      final q = d.value!;
+      summary.add((l, decision, q));
       out.add({
         'lineId': l.id,
-        'decision': d.decision,
-        'quantity': q,
+        'decision': decision,
+        'quantity': decision == 'reduced' ? q : null,
         'note': d.note.text.trim().isEmpty ? null : d.note.text.trim(),
       });
     }
@@ -576,6 +677,7 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
             ],
           ),
         ),
+        bottomNavigationBar: n != null && _editing ? _validateBar(n) : null,
         body: _error != null
             ? Center(
                 child: Column(
@@ -592,6 +694,7 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
                 children: [
+                  if (_editing) _intro(n),
                   _counters(n),
                   const SizedBox(height: 12),
                   if (n.note != null)
@@ -599,24 +702,13 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text('« ${n.note} »', style: const TextStyle(color: StockColors.muted)),
                     ),
-                  for (final l in n.lines) _lineCard(n, l),
+                  for (var i = 0; i < n.lines.length; i++) _lineCard(n, n.lines[i], i + 1),
                   if (_editing) ...[
                     const SizedBox(height: 8),
                     TextField(
                       controller: _comment,
                       maxLines: 3,
-                      decoration: stockInput('Commentaire de la direction (facultatif)'),
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: StockColors.teal,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: _validate,
-                      icon: const Icon(Icons.verified_outlined),
-                      label: const Text('Valider la liste'),
+                      decoration: stockInput('Commentaire général pour la liste (facultatif)'),
                     ),
                   ] else if (n.validated && n.directionComment != null) ...[
                     const SizedBox(height: 8),
@@ -642,6 +734,93 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
     );
   }
 
+  Widget _intro(StockNeed n) => Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: StockColors.tealTint, borderRadius: BorderRadius.circular(12)),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.info_outline_rounded, color: StockColors.tealDark, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Cette liste contient ${n.lines.length} produit${n.lines.length > 1 ? 's' : ''}.',
+                style: const TextStyle(fontWeight: FontWeight.w800, color: StockColors.tealDark),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Chaque quantité demandée est déjà reprise. Gardez-la pour accorder, baissez-la pour réduire, '
+                'mettez 0 pour refuser. Puis validez toute la liste en une fois, en bas.',
+                style: TextStyle(fontSize: 12.5, color: StockColors.tealDark, height: 1.35),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _validateBar(StockNeed n) {
+    final ds = [for (final l in n.lines) _dec[l.id]!.decisionFor(l)];
+    final granted = ds.where((d) => d == 'granted').length;
+    final reduced = ds.where((d) => d == 'reduced').length;
+    final refused = ds.where((d) => d == 'refused').length;
+    final invalid = ds.where((d) => d == null).length;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        boxShadow: [BoxShadow(color: Color(0x1A000000), blurRadius: 10, offset: Offset(0, -2))],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      invalid > 0
+                          ? '$invalid quantité${invalid > 1 ? 's' : ''} à corriger'
+                          : '✓ $granted accordé${granted > 1 ? 's' : ''} · − $reduced réduit${reduced > 1 ? 's' : ''} · '
+                                '✕ $refused refusé${refused > 1 ? 's' : ''}',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: invalid > 0 ? const Color(0xFF9B1C1C) : StockColors.muted,
+                      ),
+                    ),
+                  ),
+                  TextButton(onPressed: _grantAll, child: const Text('Tout accorder')),
+                ],
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: StockColors.teal,
+                  minimumSize: const Size.fromHeight(52),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _validate,
+                icon: const Icon(Icons.verified_rounded),
+                label: Text(
+                  'Valider toute la liste (${n.lines.length} produit${n.lines.length > 1 ? 's' : ''})',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _counters(StockNeed n) {
     Widget box(String v, String label, Color c) => Expanded(
       child: Container(
@@ -662,12 +841,12 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
         ),
       ),
     );
-    final decisions = [for (final l in n.lines) n.validated ? l.decision : _dec[l.id]?.decision];
+    final decisions = [for (final l in n.lines) n.validated ? l.decision : _dec[l.id]?.decisionFor(l)];
     final granted = decisions.where((d) => d == 'granted' || d == 'reduced').length;
     final refused = decisions.where((d) => d == 'refused').length;
     return Row(
       children: [
-        box('${n.lines.length}', 'Lignes', StockColors.tealDark),
+        box('${n.lines.length}', 'Produits', StockColors.tealDark),
         const SizedBox(width: 8),
         box('$granted', 'Accordées', StockColors.ok),
         const SizedBox(width: 8),
@@ -676,9 +855,102 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
     );
   }
 
-  Widget _lineCard(StockNeed n, StockNeedLine l) {
+  Widget _grantRow(StockNeedLine l, _Decision d, String? decision) {
+    void set(double v) => setState(() => d.qty.text = stockQty(v.clamp(0, l.quantity).toDouble()));
+    final v = d.value ?? 0;
+    final (label, color) = switch (decision) {
+      'granted' => ('✓ ACCORDÉ', StockColors.ok),
+      'reduced' => ('− RÉDUIT', StockColors.warn),
+      'refused' => ('✕ REFUSÉ', const Color(0xFF9B1C1C)),
+      _ => ('À CORRIGER', const Color(0xFF9B1C1C)),
+    };
+    Widget round(IconData icon, VoidCallback? onTap) => Material(
+      color: onTap == null ? const Color(0xFFF0F2EF) : StockColors.tealTint,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Icon(icon, size: 20, color: onTap == null ? StockColors.muted : StockColors.tealDark),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Quantité accordée', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(8)),
+              child: Text(
+                label,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: color),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            round(Icons.remove_rounded, v > 0 ? () => set(v - 1) : null),
+            SizedBox(
+              width: 92,
+              child: TextField(
+                controller: d.qty,
+                textAlign: TextAlign.center,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setState(() {}),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: color),
+                decoration: InputDecoration(
+                  isDense: true,
+                  suffixText: l.unit,
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: color.withValues(alpha: .5), width: 1.5),
+                  ),
+                ),
+              ),
+            ),
+            round(Icons.add_rounded, v < l.quantity ? () => set(v + 1) : null),
+            const SizedBox(width: 4),
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.done_all_rounded, size: 16, color: StockColors.ok),
+              label: Text('Tout (${stockQty(l.quantity)})', style: const TextStyle(fontSize: 12)),
+              onPressed: () => set(l.quantity),
+            ),
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.block_rounded, size: 16, color: Color(0xFF9B1C1C)),
+              label: const Text('Refuser', style: TextStyle(fontSize: 12)),
+              onPressed: () => set(0),
+            ),
+          ],
+        ),
+        if (decision == null)
+          Text(
+            'Entre 0 et ${stockQty(l.quantity)} ${l.unit} (pas plus que la demande).',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF9B1C1C)),
+          ),
+      ],
+    );
+  }
+
+  Widget _lineCard(StockNeed n, StockNeedLine l, int number) {
     final d = _dec[l.id]!;
-    final decision = n.validated ? l.decision : d.decision;
+    final decision = n.validated ? l.decision : (_editing ? d.decisionFor(l) : null);
     final border = switch (decision) {
       'granted' => const Color(0xFFBFD8C5),
       'reduced' => const Color(0xFFF1D28F),
@@ -698,7 +970,16 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
         children: [
           Row(
             children: [
-              StockPhoto(fileId: l.photoFileId, fallback: l.categoryIcon, size: 40),
+              CircleAvatar(
+                radius: 11,
+                backgroundColor: StockColors.tealTint,
+                child: Text(
+                  '$number',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: StockColors.tealDark),
+                ),
+              ),
+              const SizedBox(width: 8),
+              StockPhoto(fileId: l.photoFileId, fallback: l.categoryIcon, size: 44),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -708,9 +989,9 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                       children: [
                         Flexible(
                           child: Text(
-                            '${l.itemName} · ${stockQty(l.quantity)} ${l.unit}',
+                            l.itemName,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
                           ),
                         ),
                         if (l.auto) ...[
@@ -720,9 +1001,12 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                       ],
                     ),
                     Text(
+                      'Demandé : ${stockQty(l.quantity)} ${l.unit}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: StockColors.tealDark),
+                    ),
+                    Text(
                       [
-                        if (l.farmName != null) '→ ${l.farmName}',
-                        l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
+                        l.farmName != null ? '🏠 ${l.farmName}' : 'pour le magasin',
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
                       ].join(' · '),
                       style: const TextStyle(fontSize: 12, color: StockColors.muted),
@@ -773,39 +1057,27 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
               ),
             ],
           ] else if (_editing) ...[
-            const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'granted', label: Text('✓ Accorder')),
-                ButtonSegment(value: 'reduced', label: Text('− Réduire')),
-                ButtonSegment(value: 'refused', label: Text('✕ Refuser')),
-              ],
-              emptySelectionAllowed: true,
-              showSelectedIcon: false,
-              selected: d.decision == null ? <String>{} : {d.decision!},
-              onSelectionChanged: (v) => setState(() => d.decision = v.isEmpty ? null : v.first),
-            ),
-            if (d.decision == 'reduced') ...[
-              const SizedBox(height: 8),
-              TextField(
-                controller: d.qty,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: stockInput(
-                  'Quantité accordée (sur ${stockQty(l.quantity)} demandés)',
-                  suffix: l.unit,
-                ).copyWith(isDense: true),
-              ),
-            ],
-            if (d.decision != null && d.decision != 'granted') ...[
+            const SizedBox(height: 10),
+            _grantRow(l, d, decision),
+            if (d.showNote || d.note.text.isNotEmpty) ...[
               const SizedBox(height: 8),
               TextField(
                 controller: d.note,
                 decoration: stockInput(
-                  'Commentaire (facultatif)',
+                  'Commentaire pour ce produit (facultatif)',
                   hint: 'ex. 15 dispo à Tomdjo 2 : faire un transfert',
                 ).copyWith(isDense: true),
               ),
-            ],
+            ] else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+                  onPressed: () => setState(() => d.showNote = true),
+                  icon: const Icon(Icons.add_comment_outlined, size: 16),
+                  label: const Text('Ajouter un commentaire', style: TextStyle(fontSize: 12.5)),
+                ),
+              ),
           ],
         ],
       ),
