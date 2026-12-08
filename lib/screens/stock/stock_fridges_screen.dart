@@ -10,6 +10,7 @@ import '../../widgets/fridge_drawing.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_fridge_history_screen.dart';
 import 'stock_fridge_reading_screen.dart';
+import 'stock_location_form_screen.dart';
 
 /// « Frigos pour vaccins » (maquette écran 19) : chaque frigo dessiné avec le relevé du jour,
 /// le relevé de 22h à saisir, l'export WhatsApp en texte classique, et les lots à vérifier
@@ -32,6 +33,33 @@ class _StockFridgesScreenState extends State<StockFridgesScreen> {
 
   bool get _canEnter => widget.isAdmin || PermissionService.instance.can('stock.temperatures');
   bool get _isToday => _iso.format(_date) == _iso.format(DateTime.now());
+
+  /// Créer un frigo : réservé au paramétrage (stock.parametrer) ou à l'administrateur.
+  bool get _canSetup => widget.isAdmin || PermissionService.instance.can('stock.parametrer');
+
+  /// Un frigo se range toujours dans un magasin : il en faut au moins un.
+  Future<void> _addFridge() async {
+    try {
+      final places = await runBlocking(context, () => _api.locations(type: 'magasin'));
+      if (!mounted) return;
+      final stores = places.where((l) => l.isActive).toList();
+      if (stores.isEmpty) {
+        stockSnack(context, "Créez d'abord un magasin : un frigo se range toujours dans un magasin.");
+        return;
+      }
+      final saved = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StockLocationFormScreen(magasins: stores, initialType: 'frigo'),
+        ),
+      );
+      if (saved == null || !mounted) return;
+      stockSnack(context, saved == 'frigo' ? 'Frigo créé' : 'Magasin créé', ok: true);
+      _load();
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
 
   @override
   void initState() {
@@ -239,6 +267,15 @@ class _StockFridgesScreenState extends State<StockFridgesScreen> {
         ],
       ),
       bottomNavigationBar: fridges == null || fridges.isEmpty ? null : _bottomBar(fridges),
+      floatingActionButton: _canSetup && fridges != null
+          ? FloatingActionButton.extended(
+              backgroundColor: StockColors.tealDark,
+              foregroundColor: Colors.white,
+              onPressed: _addFridge,
+              icon: const Icon(Icons.kitchen_rounded),
+              label: const Text('Ajouter un frigo', style: TextStyle(fontWeight: FontWeight.w800)),
+            )
+          : null,
       body: _error != null
           ? Center(
               child: Padding(
@@ -263,7 +300,7 @@ class _StockFridgesScreenState extends State<StockFridgesScreen> {
               color: StockColors.teal,
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
                 children: fridges.isEmpty ? [_empty()] : [_header(fridges), ..._alerts(fridges), _grid(fridges)],
               ),
             ),
@@ -309,12 +346,12 @@ class _StockFridgesScreenState extends State<StockFridgesScreen> {
     ),
   );
 
-  Widget _empty() => const Padding(
-    padding: EdgeInsets.only(top: 60),
+  Widget _empty() => Padding(
+    padding: const EdgeInsets.only(top: 60),
     child: Text(
-      'Aucun frigo.\nCréez vos frigos dans Paramétrage › Lieux (type « Frigo »).',
+      _canSetup ? 'Aucun frigo.\nTouchez « Ajouter un frigo » pour en créer un.' : 'Aucun frigo pour le moment.',
       textAlign: TextAlign.center,
-      style: TextStyle(color: StockColors.muted, height: 1.4),
+      style: const TextStyle(color: StockColors.muted, height: 1.4),
     ),
   );
 
