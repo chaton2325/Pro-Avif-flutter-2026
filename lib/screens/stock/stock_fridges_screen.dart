@@ -30,6 +30,20 @@ class _StockFridgesScreenState extends State<StockFridgesScreen> {
   DateTime _date = DateTime.now();
   List<Fridge>? _fridges;
   String? _error;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Recherche par nom du frigo ou du magasin où il est rangé.
+  bool _matches(Fridge f) {
+    final q = stockFold(_search.text.trim());
+    if (q.isEmpty) return true;
+    return stockFold(f.name).contains(q) || stockFold(f.location.parentName ?? '').contains(q);
+  }
 
   bool get _canEnter => widget.isAdmin || PermissionService.instance.can('stock.temperatures');
   bool get _isToday => _iso.format(_date) == _iso.format(DateTime.now());
@@ -301,7 +315,25 @@ class _StockFridgesScreenState extends State<StockFridgesScreen> {
               onRefresh: _load,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
-                children: fridges.isEmpty ? [_empty()] : [_header(fridges), ..._alerts(fridges), _grid(fridges)],
+                children: fridges.isEmpty
+                    ? [_empty()]
+                    : [
+                        _header(fridges),
+                        ..._alerts(fridges),
+                        stockSearchField(_search, 'Rechercher un frigo (ou son magasin)', () => setState(() {})),
+                        const SizedBox(height: 14),
+                        if (fridges.where(_matches).isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 30),
+                            child: Text(
+                              'Aucun frigo ne correspond à « ${_search.text.trim()} ».',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: StockColors.muted),
+                            ),
+                          )
+                        else
+                          _grid(fridges.where(_matches).toList()),
+                      ],
               ),
             ),
     );

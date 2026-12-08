@@ -61,6 +61,41 @@ void stockSnack(BuildContext context, String message, {bool ok = false}) {
     );
 }
 
+/// Champ de recherche (loupe + croix pour effacer). [onChanged] est appelé à chaque frappe.
+Widget stockSearchField(TextEditingController c, String label, VoidCallback onChanged) => TextField(
+  controller: c,
+  onChanged: (_) => onChanged(),
+  textInputAction: TextInputAction.search,
+  decoration: stockInput(label).copyWith(
+    prefixIcon: const Icon(Icons.search_rounded),
+    filled: true,
+    fillColor: Colors.white,
+    suffixIcon: c.text.isEmpty
+        ? null
+        : IconButton(
+            tooltip: 'Effacer',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () {
+              c.clear();
+              onChanged();
+            },
+          ),
+  ),
+);
+
+/// Texte « sans accents, en minuscules » pour comparer une recherche.
+String stockFold(String s) {
+  const from = 'àâäáãéèêëíìîïóòôöõúùûüçñ';
+  const to = 'aaaaaeeeeiiiiooooouuuucn';
+  final low = s.toLowerCase();
+  final b = StringBuffer();
+  for (final ch in low.split('')) {
+    final i = from.indexOf(ch);
+    b.write(i < 0 ? ch : to[i]);
+  }
+  return b.toString();
+}
+
 InputDecoration stockInput(String label, {String? hint, String? suffix, String? helper}) => InputDecoration(
   labelText: label,
   hintText: hint,

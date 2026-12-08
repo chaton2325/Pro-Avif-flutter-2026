@@ -5,6 +5,7 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/stock_location_contents.dart';
 import '../../widgets/stock_widgets.dart';
+import '../../widgets/store_drawing.dart';
 import 'stock_location_form_screen.dart';
 
 /// Magasins : chaque magasin avec ce qu'il contient (articles, lots) et ses frigos. Un appui
@@ -21,6 +22,20 @@ class StockStoresScreen extends StatefulWidget {
 class _StockStoresScreenState extends State<StockStoresScreen> {
   List<StockLocation>? _places;
   String? _error;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Un magasin correspond s'il porte le nom cherché, ou si un de ses frigos le porte.
+  bool _matches(StockLocation m) {
+    final q = stockFold(_search.text.trim());
+    if (q.isEmpty) return true;
+    return stockFold(m.name).contains(q) || _fridgesOf(m).any((f) => stockFold(f.name).contains(q));
+  }
 
   bool get _canMove => widget.isAdmin || PermissionService.instance.can('stock.deplacer');
 
@@ -77,7 +92,8 @@ class _StockStoresScreenState extends State<StockStoresScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final stores = (_places ?? []).where((l) => !l.isFridge).toList();
+    final all = (_places ?? []).where((l) => !l.isFridge).toList();
+    final stores = all.where(_matches).toList();
     return Scaffold(
       backgroundColor: StockColors.surface,
       appBar: AppBar(
@@ -119,7 +135,25 @@ class _StockStoresScreenState extends State<StockStoresScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
                 children: [
-                  if (stores.isEmpty)
+                  if (all.isNotEmpty) ...[
+                    stockSearchField(_search, 'Rechercher un magasin (ou un de ses frigos)', () => setState(() {})),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Touchez un magasin pour voir ce qu\'il contient.',
+                      style: TextStyle(fontSize: 12.5, color: StockColors.muted),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  if (all.isNotEmpty && stores.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 40),
+                      child: Text(
+                        'Aucun magasin ne correspond à « ${_search.text.trim()} ».',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: StockColors.muted),
+                      ),
+                    ),
+                  if (all.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 60),
                       child: Text(
@@ -130,66 +164,30 @@ class _StockStoresScreenState extends State<StockStoresScreen> {
                         style: const TextStyle(color: StockColors.muted),
                       ),
                     ),
-                  for (final m in stores) _storeCard(m),
+                  if (stores.isNotEmpty) _grid(stores),
                 ],
               ),
             ),
     );
   }
 
-  Widget _storeCard(StockLocation m) {
-    final fridges = _fridgesOf(m);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => _open(m),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: StockColors.border),
+  Widget _grid(List<StockLocation> stores) => LayoutBuilder(
+    builder: (context, c) {
+      final cols = c.maxWidth > 560 ? 3 : 2;
+      final w = (c.maxWidth - (cols - 1) * 14) / cols;
+      return Wrap(
+        spacing: 14,
+        runSpacing: 20,
+        children: [
+          for (final m in stores)
+            SizedBox(
+              width: w,
+              child: StoreDrawing(store: m, fridgesCount: _fridgesOf(m).length, onTap: () => _open(m)),
             ),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: StockColors.tealTint, borderRadius: BorderRadius.circular(12)),
-                  child: const Text('🏬', style: TextStyle(fontSize: 24)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(m.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-                      const SizedBox(height: 2),
-                      Text(
-                        [
-                          m.lotsCount == 0
-                              ? 'vide'
-                              : '${m.itemsCount} article${m.itemsCount > 1 ? 's' : ''} · '
-                                    '${m.lotsCount} lot${m.lotsCount > 1 ? 's' : ''}',
-                          if (fridges.isNotEmpty) '${fridges.length} frigo${fridges.length > 1 ? 's' : ''}',
-                        ].join(' · '),
-                        style: const TextStyle(fontSize: 12.5, color: StockColors.muted),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded, color: StockColors.muted),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+        ],
+      );
+    },
+  );
 }
 
 /// Contenu d'un magasin, avec ses frigos en onglets : « Magasin » puis un onglet par frigo.
@@ -215,7 +213,7 @@ class _StoreContentsScreen extends StatelessWidget {
             Text('🏬 ${store.name}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
             if (canMove)
               const Text(
-                'appui long sur un lot pour le déplacer',
+                'touchez « Déplacer » sur un lot pour le ranger ailleurs',
                 style: TextStyle(fontSize: 12, color: StockColors.muted),
               ),
           ],
