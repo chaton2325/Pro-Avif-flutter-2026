@@ -8,6 +8,7 @@ import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_delivery_detail_screen.dart';
 import 'stock_delivery_form_screen.dart';
+import 'stock_request_screen.dart';
 import 'stock_settings_screen.dart' show showStockDriverSheet;
 
 /// Livraisons aux bâtiments (maquette écrans 09 et 24) : À EXPÉDIER (demandes, y compris celles
@@ -131,22 +132,73 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
     if (changed == true && mounted) _loadAll();
   }
 
-  /// Regroupe par liste des besoins (dans l'ordre d'apparition) ; une demande isolée reste seule.
-  List<({String? needNumber, List<StockDelivery> items})> _groupByNeed(List<StockDelivery> items) {
+  /// Regroupe (dans l'ordre d'apparition) : par liste des besoins si [byNeed] (À expédier), sinon
+  /// par demande de matériel (DM-…) ; un matériel seul reste seul.
+  List<({String? needNumber, List<StockDelivery> items})> _group(List<StockDelivery> items, {bool byNeed = false}) {
     final out = <({String? needNumber, List<StockDelivery> items})>[];
     final index = <String, int>{};
     for (final d in items) {
-      final n = d.needNumber;
-      if (n == null) {
+      final key = byNeed && d.needNumber != null
+          ? 'n:${d.needNumber}'
+          : (d.requestId != null ? 'r:${d.requestId}' : null);
+      if (key == null) {
         out.add((needNumber: null, items: [d]));
-      } else if (index.containsKey(n)) {
-        out[index[n]!].items.add(d);
+      } else if (index.containsKey(key)) {
+        out[index[key]!].items.add(d);
       } else {
-        index[n] = out.length;
-        out.add((needNumber: n, items: [d]));
+        index[key] = out.length;
+        out.add((needNumber: key.startsWith('n:') ? d.needNumber : null, items: [d]));
       }
     }
     return out;
+  }
+
+  Future<void> _openRequest(StockDelivery first) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StockRequestScreen(
+          requestId: first.requestId!,
+          requestNumber: first.requestNumber,
+          canPrevalidate: _canPrevalidate,
+          canShip: _canShip,
+          canReceive: _canReceive,
+          open: (d) => Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => StockDeliveryDetailScreen(
+                deliveryId: d.id,
+                canReceive: _canReceive,
+                canReturn: _canDeliver,
+                canShip: _canShip,
+                canPrevalidate: _canPrevalidate,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (changed == true && mounted) _loadAll();
+  }
+
+  /// Une carte par groupe : liste des besoins, demande de plusieurs matériels, ou matériel seul.
+  Widget _groupCard(({String? needNumber, List<StockDelivery> items}) g, String key) {
+    if (g.needNumber != null) return _needCard(g.needNumber!, g.items);
+    final first = g.items.first;
+    if (g.items.length > 1 && first.requestId != null) {
+      return stockRequestCard(
+        g.items,
+        onTap: () => _openRequest(first),
+        action: key == 'to_prevalidate' && _canPrevalidate
+            ? 'Ouvrir pour prévalider ›'
+            : key == 'pending' && _canShip
+            ? 'Ouvrir pour expédier ›'
+            : key == 'in_transit' && _canReceive
+            ? 'Ouvrir pour réceptionner ›'
+            : null,
+      );
+    }
+    return stockDeliveryCard(first, onTap: () => _open(first));
   }
 
   Future<void> _openNeed(String needNumber) async {
@@ -395,14 +447,9 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
                 style: const TextStyle(color: StockColors.muted),
               ),
             ),
-          // À expédier : les demandes venues d'une même liste des besoins forment une seule carte.
-          if (key == 'pending')
-            for (final g in _groupByNeed(items))
-              g.needNumber == null
-                  ? stockDeliveryCard(g.items.first, onTap: () => _open(g.items.first))
-                  : _needCard(g.needNumber!, g.items)
-          else
-            for (final d in items) stockDeliveryCard(d, onTap: () => _open(d)),
+          // Une carte par demande : les matériels d'une même demande (DM-…) ensemble ; à expédier,
+          // ceux d'une même liste des besoins ensemble.
+          for (final g in _group(items, byNeed: key == 'pending')) _groupCard(g, key),
           if (items.length < (_totals[key] ?? 0))
             Center(
               child: OutlinedButton.icon(
@@ -425,20 +472,22 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
 
 /// Carte d'une livraison (maquette écran 09) : article → bâtiment, lot, lieu, date, chauffeur,
 /// quantité et état (EN ROUTE / REÇU / ÉCART).
+(String, Color, Color) stockDeliveryStatus(StockDelivery d) => d.toPrevalidate
+    ? ('À PRÉVALIDER', const Color(0xFFF3ECFB), const Color(0xFF6A3FA0))
+    : d.pending
+    ? ('À EXPÉDIER', const Color(0xFFEAF2FB), const Color(0xFF1E5A96))
+    : d.refused
+    ? ('REFUSÉE', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
+    : d.cancelled
+    ? ('ANNULÉE', const Color(0xFFF3F3F1), StockColors.muted)
+    : d.inTransit
+    ? ('EN ROUTE', StockColors.warnTint, StockColors.warn)
+    : d.gap > 0
+    ? ('ÉCART', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
+    : ('REÇU', StockColors.okTint, StockColors.ok);
+
 Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
-  final (tag, bg, fg) = d.toPrevalidate
-      ? ('À PRÉVALIDER', const Color(0xFFF3ECFB), const Color(0xFF6A3FA0))
-      : d.pending
-      ? ('À EXPÉDIER', const Color(0xFFEAF2FB), const Color(0xFF1E5A96))
-      : d.refused
-      ? ('REFUSÉE', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
-      : d.cancelled
-      ? ('ANNULÉE', const Color(0xFFF3F3F1), StockColors.muted)
-      : d.inTransit
-      ? ('EN ROUTE', StockColors.warnTint, StockColors.warn)
-      : d.gap > 0
-      ? ('ÉCART', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
-      : ('REÇU', StockColors.okTint, StockColors.ok);
+  final (tag, bg, fg) = stockDeliveryStatus(d);
   final lot = !d.shipped || d.lotNumber == 'SANS-LOT' ? null : 'Lot ${d.lotNumber}';
   return Padding(
     padding: const EdgeInsets.only(bottom: 8),
@@ -473,6 +522,7 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
                         if (lot != null) lot,
                         if (d.shipped) '${d.fromFridge ? '❄ ' : ''}${d.fromLocationName}',
                         if (d.needNumber != null) 'besoins ${d.needNumber}',
+                        if (d.requestNumber != null) 'demande ${d.requestNumber}',
                         if (d.createdAt != null) DateFormat('dd/MM').format(d.createdAt!),
                         if (d.driverName != null) '🚚 ${d.driverName}',
                       ].join(' · '),

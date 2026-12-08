@@ -119,6 +119,7 @@ class StockService {
   Future<(int, Map<String, int>, List<StockDelivery>)> deliveries({
     String? status,
     String? farmId,
+    String? requestId,
     bool gaps = false,
     int skip = 0,
     int limit = 30,
@@ -126,8 +127,9 @@ class StockService {
     final res = Map<String, dynamic>.from(
       await _get('/deliveries', {
         if (status != null) 'status': status,
+        if (requestId != null) 'requestId': requestId,
         if (farmId != null) 'farmId': farmId,
-        if (farmId == null && _flowFarms != null) 'farmIds': _flowFarms!,
+        if (farmId == null && requestId == null && _flowFarms != null) 'farmIds': _flowFarms!,
         if (gaps) 'gaps': 'true',
         'skip': '$skip',
         'limit': '$limit',
