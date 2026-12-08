@@ -72,6 +72,27 @@ const _spaces = [
   _StockSpace('Paramétrage', 'Catégories, magasins, frigos, articles', Icons.tune_rounded, ['stock.parametrer'], 'M1'),
 ];
 
+/// Un onglet de la barre du bas : regroupe des espaces (modules). Un onglet sans aucun
+/// espace visible pour le compte n'apparaît pas.
+class _StockTab {
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+  final List<String> modules;
+
+  const _StockTab(this.label, this.icon, this.selectedIcon, this.modules);
+}
+
+const _homeTab = _StockTab('Accueil', Icons.home_outlined, Icons.home_rounded, []);
+const _setupTab = _StockTab('Réglages', Icons.tune_outlined, Icons.tune_rounded, ['M1']);
+const _tabs = [
+  _homeTab,
+  _StockTab('Stock', Icons.inventory_2_outlined, Icons.inventory_2_rounded, ['M3', 'MAG', 'M6', 'M2']),
+  _StockTab('Mouvements', Icons.local_shipping_outlined, Icons.local_shipping_rounded, ['M4', 'M5', 'M7']),
+  _StockTab('Suivi', Icons.query_stats_outlined, Icons.query_stats_rounded, ['M8', 'JRN']),
+  _setupTab,
+];
+
 /// Liste des permissions du module (pour savoir si un compte doit voir l'entrée « Stock »).
 const stockPermissionKeys = [
   'stock.demander',
@@ -108,6 +129,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   StockMeta? _meta;
   Map<String, int> _todo = {}; // pastilles des cartes : ce qui attend quelqu'un
   String? _error;
+  String _tab = _homeTab.label; // onglet affiché (par libellé : stable si des onglets disparaissent)
 
   @override
   void initState() {
@@ -163,6 +185,17 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
 
   List<_StockSpace> get _visible => widget.isAdmin ? _spaces : _spaces.where((s) => _perms.canAny(s.keys)).toList();
 
+  /// Espaces visibles d'un onglet.
+  List<_StockSpace> _spacesOf(_StockTab t) => _visible.where((s) => t.modules.contains(s.module)).toList();
+
+  /// Onglets à afficher : l'accueil, puis ceux qui ont au moins un espace pour ce compte
+  /// (Réglages aussi pour les raccourcis de création).
+  List<_StockTab> get _visibleTabs =>
+      _tabs.where((t) => t == _homeTab || _spacesOf(t).isNotEmpty || (t == _setupTab && _canSetup)).toList();
+
+  /// Total des pastilles d'un onglet (ce qui attend dans ses espaces).
+  int _tabBadge(_StockTab t) => _spacesOf(t).fold(0, (a, s) => a + (_badge(s)?.$1 ?? 0));
+
   /// Espaces déjà construits : leur écran. Les autres affichent encore « BIENTÔT ».
   Widget? _screenFor(_StockSpace s) => switch (s.module) {
     'M1' => const StockSettingsScreen(),
@@ -192,6 +225,9 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tabs = _visibleTabs;
+    // Onglet disparu (permission retirée) : retour à l'accueil.
+    final tab = tabs.firstWhere((t) => t.label == _tab, orElse: () => _homeTab);
     return Scaffold(
       backgroundColor: StockColors.surface,
       body: RefreshIndicator(
@@ -211,13 +247,112 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                 child: Center(child: CircularProgressIndicator(color: StockColors.teal)),
               )
             else ...[
-              if (_canRequest) SliverToBoxAdapter(child: _requestCard()),
-              if (_canSetup) SliverToBoxAdapter(child: _quickActions()),
-              SliverToBoxAdapter(child: _categories(_meta!)),
-              SliverToBoxAdapter(child: _sectionTitle('Espaces')),
-              _spacesGrid(),
+              ..._tabContent(tab),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
+          ],
+        ),
+      ),
+      bottomNavigationBar: tabs.length > 1 ? _navBar(tabs, tab) : null,
+    );
+  }
+
+  /// Contenu de l'onglet : l'accueil garde la demande de matériel, ce qui attend et les
+  /// catégories ; les autres onglets montrent leurs espaces.
+  List<Widget> _tabContent(_StockTab tab) {
+    if (tab == _homeTab) {
+      final waiting = _visible.where((s) => _badge(s) != null).toList();
+      final hasSpaces = _visible.isNotEmpty;
+      return [
+        if (_canRequest) SliverToBoxAdapter(child: _requestCard()),
+        if (waiting.isNotEmpty) ...[
+          SliverToBoxAdapter(child: _sectionTitle('À faire')),
+          _spacesGrid(waiting),
+        ] else if (hasSpaces)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: StockColors.border),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.check_circle_outline_rounded, color: StockColors.teal),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text('Rien en attente pour le moment.', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(child: _categories(_meta!)),
+        if (!hasSpaces) _spacesGrid(const []),
+      ];
+    }
+    return [
+      if (tab == _setupTab && _canSetup) SliverToBoxAdapter(child: _quickActions()),
+      if (_spacesOf(tab).isNotEmpty) ...[
+        SliverToBoxAdapter(child: _sectionTitle(tab == _setupTab ? 'Paramétrage' : tab.label)),
+        _spacesGrid(_spacesOf(tab)),
+      ],
+    ];
+  }
+
+  Widget _navBar(List<_StockTab> tabs, _StockTab tab) {
+    Widget icon(IconData i, int badge) => Badge(
+      isLabelVisible: badge > 0,
+      label: Text(badge > 99 ? '99+' : '$badge'),
+      backgroundColor: const Color(0xFFD64545),
+      child: Icon(i),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(color: StockColors.tealDark.withValues(alpha: .10), blurRadius: 14, offset: const Offset(0, -3)),
+        ],
+      ),
+      child: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          height: 68,
+          indicatorColor: StockColors.tealTint,
+          indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          iconTheme: WidgetStateProperty.resolveWith(
+            (st) => IconThemeData(
+              size: 24,
+              color: st.contains(WidgetState.selected) ? StockColors.teal : StockColors.muted,
+            ),
+          ),
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (st) => TextStyle(
+              fontSize: 11.5,
+              fontWeight: st.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w600,
+              color: st.contains(WidgetState.selected) ? StockColors.tealDark : StockColors.muted,
+            ),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: tabs.indexOf(tab),
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          onDestinationSelected: (i) {
+            if (tabs[i] != tab) setState(() => _tab = tabs[i].label);
+          },
+          destinations: [
+            for (final t in tabs)
+              NavigationDestination(
+                icon: icon(t.icon, _tabBadge(t)),
+                selectedIcon: icon(t.selectedIcon, _tabBadge(t)),
+                label: t.label,
+              ),
           ],
         ),
       ),
@@ -634,8 +769,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     ],
   );
 
-  Widget _spacesGrid() {
-    final spaces = _visible;
+  Widget _spacesGrid(List<_StockSpace> spaces) {
     if (spaces.isEmpty) {
       return const SliverToBoxAdapter(
         child: Padding(
