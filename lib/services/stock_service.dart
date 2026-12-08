@@ -255,6 +255,7 @@ class StockService {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? search,
+    bool oldestFirst = false,
     int skip = 0,
     int limit = 50,
   }) async {
@@ -266,6 +267,7 @@ class StockService {
         if (dateFrom != null) 'dateFrom': day(dateFrom),
         if (dateTo != null) 'dateTo': day(dateTo),
         if (search != null && search.isNotEmpty) 'search': search,
+        'order': oldestFirst ? 'asc' : 'desc',
         'skip': '$skip',
         'limit': '$limit',
       }),

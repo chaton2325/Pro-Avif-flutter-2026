@@ -33,6 +33,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
   _Period _period = _Period.month;
   DateTimeRange? _range;
   String? _farmId; // filtre bâtiment (admin)
+  bool _oldestFirst = false; // tri par date du détail
   List<StockSite>? _farms;
 
   /// L'admin choisit le bâtiment (quand l'écran n'est pas déjà celui d'un bâtiment).
@@ -91,6 +92,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
         dateFrom: from,
         dateTo: to,
         search: _search.text.trim(),
+        oldestFirst: _oldestFirst,
         limit: _page,
       );
       if (!mounted) return;
@@ -116,6 +118,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
         dateFrom: from,
         dateTo: to,
         search: _search.text.trim(),
+        oldestFirst: _oldestFirst,
         skip: _entries.length,
         limit: _page,
       );
@@ -283,7 +286,34 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
           _title('TOTAL UTILISÉ SUR LA PÉRIODE'),
           for (final t in totals) _totalRow(t),
           const SizedBox(height: 18),
-          _title('DÉTAIL (${d.total})'),
+          Row(
+            children: [
+              Expanded(child: _title('DÉTAIL (${d.total})')),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, icon: Icon(Icons.arrow_downward_rounded), label: Text('Récent')),
+                    ButtonSegment(value: true, icon: Icon(Icons.arrow_upward_rounded), label: Text('Ancien')),
+                  ],
+                  selected: {_oldestFirst},
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    selectedBackgroundColor: StockColors.tealTint,
+                    selectedForegroundColor: StockColors.tealDark,
+                  ),
+                  onSelectionChanged: (v) {
+                    setState(() {
+                      _oldestFirst = v.first;
+                      _data = null;
+                    });
+                    _load();
+                  },
+                ),
+              ),
+            ],
+          ),
           ..._detail(_entries),
           if (_entries.length < d.total)
             Center(
