@@ -383,12 +383,16 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
             child: Text(_i == null ? 'Créer l\'article' : 'Enregistrer'),
           ),
           if (_i != null) ...[
-            const SizedBox(height: 10),
-            TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: const Color(0xFF9B1C1C)),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFC62828),
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
               onPressed: _delete,
-              icon: const Icon(Icons.delete_outline_rounded),
-              label: const Text("Supprimer l'article"),
+              icon: const Icon(Icons.delete_forever_rounded),
+              label: const Text("Supprimer l'article", style: TextStyle(fontWeight: FontWeight.w800)),
             ),
           ],
         ],

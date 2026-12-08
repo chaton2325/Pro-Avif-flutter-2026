@@ -286,30 +286,6 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
             ],
           ),
           actions: [
-            if (_canSetup && item != null)
-              PopupMenuButton<String>(
-                tooltip: "Paramètres de l'article",
-                icon: const Icon(Icons.more_vert_rounded),
-                onSelected: (v) => v == 'edit' ? _edit(item) : _delete(item),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'edit',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.tune_rounded),
-                      title: Text('Modifier les paramètres'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.delete_outline_rounded, color: Color(0xFF9B1C1C)),
-                      title: Text("Supprimer l'article", style: TextStyle(color: Color(0xFF9B1C1C))),
-                    ),
-                  ),
-                ],
-              ),
             IconButton(
               tooltip: 'Filtrer la période',
               icon: Icon(Icons.date_range_rounded, color: _from != null || _to != null ? StockColors.teal : null),
@@ -328,6 +304,8 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
               ),
           ],
         ),
+        // Paramétrage de l'article : boutons fixés en bas, toujours visibles.
+        bottomNavigationBar: _canSetup && item != null ? _setupBar(item) : null,
         body: _error != null
             ? Center(
                 child: Column(
@@ -410,6 +388,50 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
       ),
     );
   }
+
+  /// Barre du bas : modifier les paramètres, et supprimer l'article (rouge, bien visible).
+  Widget _setupBar(StockItem item) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .08), blurRadius: 12, offset: const Offset(0, -3))],
+    ),
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: StockColors.tealDark,
+                  side: const BorderSide(color: StockColors.teal, width: 1.5),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () => _edit(item),
+                icon: const Icon(Icons.tune_rounded),
+                label: const Text('Modifier', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFC62828),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () => _delete(item),
+                icon: const Icon(Icons.delete_forever_rounded),
+                label: const Text('Supprimer', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _title(String t) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
