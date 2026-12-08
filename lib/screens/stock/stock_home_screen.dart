@@ -45,11 +45,7 @@ const _spaces = [
     'stock.livrer',
   ], 'MAG'),
   _StockSpace('Stock des bâtiments', 'Combien de chaque matériel dans chaque bâtiment', Icons.home_work_outlined, [
-    'stock.voir',
-    'stock.demander',
-    'stock.livrer',
-    'stock.expedier',
-    'stock.recevoir',
+    'stock.batiments',
   ], 'BAT'),
   _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
     'stock.temperatures',
@@ -105,6 +101,7 @@ const _tabs = [
 const stockPermissionKeys = [
   'stock.demander',
   'stock.voir',
+  'stock.batiments',
   'stock.parametrer',
   'stock.receptionner',
   'stock.valider_reception',
