@@ -40,7 +40,10 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   bool get _canDeliver => widget.isAdmin || PermissionService.instance.can('stock.livrer');
   bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
   bool get _canShip => widget.isAdmin || PermissionService.instance.can('stock.expedier');
-  bool get _canPrevalidate => widget.isAdmin || PermissionService.instance.can('stock.prevalider');
+
+  /// Valider (ou refuser) une demande de matériel : prévalider, ou valider les besoins.
+  bool get _canPrevalidate =>
+      widget.isAdmin || PermissionService.instance.canAny(['stock.prevalider', 'stock.besoins.valider']);
   bool get _canRequest => _canDeliver || PermissionService.instance.can('stock.demander');
 
   /// Compte rattaché à des bâtiments : la liste ne montre que les leurs (filtre du service).
@@ -185,12 +188,12 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   Widget _groupCard(({String? needNumber, List<StockDelivery> items}) g, String key) {
     if (g.needNumber != null) return _needCard(g.needNumber!, g.items);
     final first = g.items.first;
-    if (g.items.length > 1 && first.requestId != null) {
+    if (first.requestId != null && (g.items.length > 1 || (key == 'to_prevalidate' && _canPrevalidate))) {
       return stockRequestCard(
         g.items,
         onTap: () => _openRequest(first),
         action: key == 'to_prevalidate' && _canPrevalidate
-            ? 'Ouvrir pour prévalider ›'
+            ? 'Ouvrir pour valider ou refuser ›'
             : key == 'pending' && _canShip
             ? 'Ouvrir pour expédier ›'
             : key == 'in_transit' && _canReceive
@@ -418,7 +421,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
             const Padding(
               padding: EdgeInsets.only(bottom: 10),
               child: Text(
-                'Touchez une demande pour la prévalider (telle quelle) ou la refuser avec un motif.',
+                'Touchez une demande pour la valider : pour chaque matériel, tout, moins, ou refuser.',
                 style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
               ),
             ),
@@ -538,7 +541,11 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    d.shipped ? '−${stockQty(d.quantity)} ${d.unit}' : '${stockQty(d.requestedQuantity)} ${d.unit}',
+                    d.shipped
+                        ? '−${stockQty(d.quantity)} ${d.unit}'
+                        : d.askedQuantity != null
+                        ? '${stockQty(d.requestedQuantity)} / ${stockQty(d.askedQuantity!)} ${d.unit}'
+                        : '${stockQty(d.requestedQuantity)} ${d.unit}',
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),

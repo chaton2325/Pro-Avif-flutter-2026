@@ -429,6 +429,24 @@ class StockService {
   Future<StockNeed> need(String id) async => StockNeed.fromMap(Map<String, dynamic>.from(await _get('/needs/$id')));
 
   /// Stock à jour de chaque article (physique, à vérifier, réservé, disponible).
+  /// Valider une demande de matériel (DM-…) en une fois : par matériel, la quantité accordée
+  /// (0 = refusé). comment : obligatoire s'il y a un refus.
+  Future<List<StockDelivery>> decideRequest(
+    String requestId,
+    List<({String deliveryId, double quantity})> decisions, {
+    String? comment,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _post('/deliveries/requests/$requestId/decide', {
+        'decisions': [
+          for (final d in decisions) {'deliveryId': d.deliveryId, 'quantity': d.quantity},
+        ],
+        'comment': comment,
+      }),
+    );
+    return _list(res['items']).map(StockDelivery.fromMap).toList();
+  }
+
   Future<Map<String, StockAvailability>> needsAvailability() async {
     final m = Map<String, dynamic>.from(await _get('/needs/availability'));
     return {for (final e in m.entries) e.key: StockAvailability.fromMap(Map<String, dynamic>.from(e.value as Map))};

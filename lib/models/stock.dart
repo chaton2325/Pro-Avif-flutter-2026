@@ -813,7 +813,8 @@ class StockDelivery {
   final String fromLocationName;
   final String? fromLocationType;
   final double quantity;
-  final double requestedQuantity;
+  final double requestedQuantity; // à expédier : la quantité accordée
+  final double? askedQuantity; // demandée au départ, si la validation l'a réduite
   final String? driverName;
   final String? note;
 
@@ -887,6 +888,7 @@ class StockDelivery {
     this.returns = const [],
     this.available,
     this.stockDetail,
+    this.askedQuantity,
   }) : requestedQuantity = requestedQuantity ?? quantity;
 
   bool get inTransit => status == 'in_transit';
@@ -919,6 +921,7 @@ class StockDelivery {
       fromLocationType: m['fromLocationType'] as String?,
       quantity: _d(m['quantity']),
       requestedQuantity: m['requestedQuantity'] == null ? null : _d(m['requestedQuantity']),
+      askedQuantity: m['askedQuantity'] == null ? null : _d(m['askedQuantity']),
       driverName: m['driverName'] as String?,
       note: m['note'] as String?,
       status: m['status'] as String? ?? 'in_transit',

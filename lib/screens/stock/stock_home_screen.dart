@@ -60,6 +60,7 @@ const _spaces = [
   _StockSpace('Livraisons', 'Demandes, prévalidation, expédition, réception', Icons.local_shipping_outlined, [
     'stock.demander',
     'stock.prevalider',
+    'stock.besoins.valider',
     'stock.livrer',
     'stock.expedier',
     'stock.recevoir',
