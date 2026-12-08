@@ -111,9 +111,42 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
     }
   }
 
+  Future<void> _removeLine(int i) async {
+    final l = _lines[i];
+    final ok = await stockConfirm(
+      context,
+      title: 'Retirer ce produit ?',
+      lines: [
+        'Êtes-vous sûr de vouloir retirer ${stockQty(l.quantity)} ${l.unit} de ${l.itemName} de cette réception ?',
+      ],
+      confirm: 'Oui, retirer',
+      danger: true,
+    );
+    if (ok && mounted) setState(() => _lines.removeAt(i));
+  }
+
+  /// Quitter sans envoyer : on prévient si des produits ont déjà été saisis.
+  Future<void> _leave() async {
+    if (_lines.isEmpty && _deliveryNote.text.trim().isEmpty) {
+      Navigator.pop(context);
+      return;
+    }
+    final ok = await stockConfirm(
+      context,
+      title: 'Quitter sans envoyer ?',
+      lines: [
+        'Ce que vous avez saisi (${_lines.length} produit${_lines.length > 1 ? 's' : ''}) sera perdu.',
+        'Pour le garder, restez et touchez « Envoyer au comptable ».',
+      ],
+      confirm: 'Oui, quitter',
+      danger: true,
+    );
+    if (ok && mounted) Navigator.pop(context);
+  }
+
   Future<void> _submit() async {
     if (_lines.isEmpty) {
-      setState(() => _error = 'Ajoutez au moins un lot reçu');
+      setState(() => _error = 'Ajoutez au moins un produit reçu (étape 2)');
       return;
     }
     String? clean(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
@@ -121,12 +154,12 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
       context,
       title: 'Envoyer cette réception ?',
       lines: [
-        'Êtes-vous sûr de vouloir envoyer pour validation ${_lines.length} lot(s) reçu(s) :',
+        'Êtes-vous sûr de vouloir envoyer au comptable ${_lines.length} produit(s) reçu(s) :',
         for (final l in _lines.take(10)) '• ${stockQty(l.quantity)} ${l.unit} de ${l.itemName} → ${l.locationName}',
         if (_lines.length > 10) '… et ${_lines.length - 10} autre(s)',
         "Rien n'entre en stock avant la validation du comptable.",
       ],
-      confirm: 'Oui, envoyer',
+      confirm: 'Oui, envoyer au comptable',
     );
     if (!ok || !mounted) return;
     try {
@@ -145,102 +178,186 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
     }
   }
 
+  /// Titre d'étape : pastille numérotée + titre + phrase d'aide.
+  Widget _step(String n, String title, String help) => Padding(
+    padding: const EdgeInsets.only(top: 18, bottom: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CircleAvatar(
+          radius: 14,
+          backgroundColor: StockColors.teal,
+          child: Text(
+            n,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              Text(help, style: const TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.3)),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final r = widget.reception;
-    return Scaffold(
-      backgroundColor: StockColors.surface,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        foregroundColor: StockColors.ink,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              r == null ? 'Nouvelle réception' : 'Corriger ${r.number}',
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-            const Text('Livraison reçue au magasin', style: TextStyle(fontSize: 12, color: StockColors.muted)),
-          ],
+    final noItems = (_items ?? []).isEmpty && _items != null;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        backgroundColor: StockColors.surface,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          foregroundColor: StockColors.ink,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                r == null ? 'Saisir une livraison reçue' : 'Corriger ${r.number}',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+              ),
+              const Text(
+                '3 étapes · rien n\'entre en stock avant validation',
+                style: TextStyle(fontSize: 12, color: StockColors.muted),
+              ),
+            ],
+          ),
         ),
-      ),
-      body: _items == null && _error == null
-          ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
-              children: [
-                if (r != null && r.refused && r.refuseReason != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 14),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: const Color(0xFFFBE9E9), borderRadius: BorderRadius.circular(12)),
-                    child: Text(
-                      'Refusée par ${r.refusedBy ?? '?'} : « ${r.refuseReason} »\nCorrigez puis renvoyez pour validation.',
-                      style: const TextStyle(color: Color(0xFF9B1C1C), height: 1.35),
-                    ),
-                  ),
-                TextField(
-                  controller: _deliveryNote,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: stockInput('N° du bon de livraison (facultatif)', hint: 'ex. BL-2611-045'),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Text(
-                      'LOTS REÇUS (${_lines.length})',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: .6,
-                        color: StockColors.muted,
+        body: _items == null && _error == null
+            ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                children: [
+                  const SizedBox(height: 14),
+                  if (r != null && r.refused && r.refuseReason != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFBE9E9),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'Refusée par ${r.refusedBy ?? '?'} : « ${r.refuseReason} »\nCorrigez puis renvoyez pour validation.',
+                        style: const TextStyle(color: Color(0xFF9B1C1C), height: 1.35),
                       ),
                     ),
+                  _step(
+                    '1',
+                    'Le bon de livraison',
+                    'Le papier remis par le fournisseur ou le chauffeur. Recopiez son numéro s\'il y en a un.',
+                  ),
+                  TextField(
+                    controller: _deliveryNote,
+                    textCapitalization: TextCapitalization.characters,
+                    onChanged: (_) => setState(() {}),
+                    decoration: stockInput(
+                      'N° du bon de livraison',
+                      hint: 'ex. BL-2611-045',
+                      helper: 'Facultatif : laissez vide s\'il n\'y a pas de bon.',
+                    ),
+                  ),
+                  _step(
+                    '2',
+                    'Ce que vous avez reçu',
+                    'Ajoutez chaque produit arrivé. Vous pouvez en choisir plusieurs d\'un coup.',
+                  ),
+                  if (_lines.isEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: StockColors.border),
+                      ),
+                      child: const Column(
+                        children: [
+                          Icon(Icons.inventory_2_outlined, size: 36, color: StockColors.muted),
+                          SizedBox(height: 6),
+                          Text(
+                            'Aucun produit pour l\'instant.\nTouchez le bouton ci-dessous pour ajouter ce qui est arrivé.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: StockColors.muted, height: 1.35),
+                          ),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '${_lines.length} produit${_lines.length > 1 ? 's' : ''} · touchez une ligne pour la modifier',
+                        style: const TextStyle(fontSize: 12.5, color: StockColors.muted),
+                      ),
+                    ),
+                    for (var i = 0; i < _lines.length; i++) _lineCard(i),
                   ],
-                ),
-                const SizedBox(height: 8),
-                for (var i = 0; i < _lines.length; i++) _lineCard(i),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: StockColors.teal,
-                    side: const BorderSide(color: StockColors.teal),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _lines.isEmpty ? StockColors.teal : Colors.white,
+                      foregroundColor: _lines.isEmpty ? Colors.white : StockColors.teal,
+                      side: const BorderSide(color: StockColors.teal, width: 1.5),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: noItems || _items == null ? null : _addItems,
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                    label: Text(
+                      noItems
+                          ? "Aucun produit dans le catalogue : créez-les d'abord"
+                          : _lines.isEmpty
+                          ? 'Ajouter un produit reçu'
+                          : 'Ajouter un autre produit',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
                   ),
-                  onPressed: (_items ?? []).isEmpty ? null : _addItems,
-                  icon: const Icon(Icons.playlist_add_rounded),
-                  label: Text(
-                    (_items ?? []).isEmpty && _items != null
-                        ? "Aucun article : créez-les d'abord dans Paramétrage"
-                        : 'Ajouter des articles reçus',
+                  _step(
+                    '3',
+                    'Vérifier et envoyer',
+                    'Le comptable contrôle votre saisie. Le stock augmentera après sa validation.',
                   ),
-                ),
-                const SizedBox(height: 14),
-                TextField(controller: _note, maxLines: 2, decoration: stockInput('Remarque (facultatif)')),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: const TextStyle(color: Color(0xFF9B1C1C))),
+                  TextField(
+                    controller: _note,
+                    maxLines: 2,
+                    decoration: stockInput('Remarque pour le comptable', hint: 'facultatif — ex. carton abîmé'),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      style: const TextStyle(color: Color(0xFF9B1C1C), fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: StockColors.teal,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: _submit,
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: Text(
+                      r?.refused == true ? 'Renvoyer au comptable' : 'Envoyer au comptable',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    ),
+                  ),
                 ],
-                const SizedBox(height: 18),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: StockColors.teal,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: _submit,
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                  label: Text(r?.refused == true ? 'Renvoyer pour validation' : 'Envoyer pour validation'),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  "Le stock ne bouge qu'une fois la réception validée par le comptable.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: StockColors.muted),
-                ),
-              ],
-            ),
+              ),
+      ),
     );
   }
 
@@ -261,21 +378,26 @@ class _StockReceptionFormScreenState extends State<StockReceptionFormScreen> {
         title: Text(l.itemName, style: const TextStyle(fontWeight: FontWeight.w800)),
         subtitle: Text(
           [
-            l.noLot ? 'sans n° de lot' : 'lot ${l.lotNumber}',
-            if (exp != null) 'exp. ${DateFormat('MM/yyyy').format(exp)}',
-            '${l.locationType == 'frigo' ? '❄ ' : ''}${l.locationName}',
-            if (l.hasGap) 'BL : ${stockQty(l.quantityDelivered!)} → compté : ${stockQty(l.quantity)}',
-          ].join(' · '),
-          style: TextStyle(fontSize: 12, color: l.hasGap ? StockColors.warn : StockColors.muted),
+            [
+              l.noLot ? 'sans n° de lot' : 'lot ${l.lotNumber}',
+              if (exp != null) 'périme le ${DateFormat('dd/MM/yyyy').format(exp)}',
+            ].join(' · '),
+            'rangé dans : ${l.locationType == 'frigo' ? '❄ ' : ''}${l.locationName}',
+            if (l.hasGap) 'Écart : ${stockQty(l.quantityDelivered!)} sur le bon, ${stockQty(l.quantity)} comptés',
+          ].join('\n'),
+          style: TextStyle(fontSize: 12, height: 1.35, color: l.hasGap ? StockColors.warn : StockColors.muted),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('${stockQty(l.quantity)} ${l.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            Text(
+              '${stockQty(l.quantity)} ${l.unit}',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: StockColors.tealDark),
+            ),
             IconButton(
-              tooltip: 'Retirer',
-              icon: const Icon(Icons.close_rounded, size: 20, color: StockColors.muted),
-              onPressed: () => setState(() => _lines.removeAt(i)),
+              tooltip: 'Retirer ce produit',
+              icon: const Icon(Icons.delete_outline_rounded, size: 22, color: Color(0xFF9B1C1C)),
+              onPressed: () => _removeLine(i),
             ),
           ],
         ),
@@ -367,17 +489,17 @@ class _LineSheetState extends State<_LineSheet> {
     final bl = _qtyBl.text.trim().isEmpty ? null : _num(_qtyBl);
     String? err;
     if (item == null) {
-      err = "Choisissez l'article";
-    } else if (item.perishable && _lot.text.trim().isEmpty) {
-      err = 'Le n° de lot est obligatoire (article périssable)';
-    } else if (item.perishable && _expiry == null) {
-      err = 'La date de péremption est obligatoire (article périssable)';
-    } else if (_locationId == null) {
-      err = 'Choisissez où le lot est rangé';
+      err = 'Choisissez le produit reçu';
     } else if (qty == null || qty <= 0) {
-      err = 'Quantité comptée invalide';
+      err = 'Indiquez combien vous en avez compté';
+    } else if (item.perishable && _lot.text.trim().isEmpty) {
+      err = 'Indiquez le n° de lot (écrit sur l\'emballage) : obligatoire pour ce produit';
+    } else if (item.perishable && _expiry == null) {
+      err = 'Choisissez la date de péremption : obligatoire pour ce produit';
+    } else if (_locationId == null) {
+      err = 'Choisissez où vous rangez ce produit';
     } else if (_qtyBl.text.trim().isNotEmpty && (bl == null || bl <= 0)) {
-      err = 'Quantité du bon invalide';
+      err = 'La quantité sur le bon n\'est pas un nombre valide';
     }
     if (err != null) {
       setState(() => _error = err);
@@ -404,6 +526,15 @@ class _LineSheetState extends State<_LineSheet> {
     );
   }
 
+  /// Une question simple au-dessus de chaque champ.
+  Widget _question(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: StockColors.ink),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -422,10 +553,10 @@ class _LineSheetState extends State<_LineSheet> {
             children: [
               Text(
                 widget.initial != null
-                    ? 'Modifier le lot'
+                    ? 'Modifier le produit reçu'
                     : widget.step == null
-                    ? 'Lot reçu'
-                    : 'Lot reçu · ${widget.step}',
+                    ? 'Produit reçu'
+                    : 'Produit reçu · ${widget.step}',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
@@ -452,7 +583,10 @@ class _LineSheetState extends State<_LineSheet> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: item == null
-                              ? const Text('Choisir l\'article', style: TextStyle(color: StockColors.muted))
+                              ? const Text(
+                                  'Quel produit ? Touchez pour choisir',
+                                  style: TextStyle(color: StockColors.muted),
+                                )
                               : Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -477,17 +611,33 @@ class _LineSheetState extends State<_LineSheet> {
                 ),
               ),
               if (item != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
+                _question('Combien en avez-vous compté ?'),
+                TextField(
+                  controller: _qty,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  decoration: stockInput(
+                    'Quantité comptée',
+                    suffix: item.unit,
+                    helper: 'Comptez vous-même : c\'est ce nombre qui entrera en stock.',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _question(item.perishable ? 'Quel est le n° de lot ?' : 'Y a-t-il un n° de lot ?'),
                 TextField(
                   controller: _lot,
                   textCapitalization: TextCapitalization.characters,
                   decoration: stockInput(
-                    item.perishable ? 'N° de lot (sur l\'emballage)' : 'N° de lot (facultatif)',
+                    item.perishable ? 'N° de lot' : 'N° de lot (facultatif)',
                     hint: 'ex. NDV-24117',
+                    helper: 'Écrit sur la boîte ou le flacon, souvent après « LOT » ou « Lot No ».',
                   ),
                 ),
                 if (item.perishable) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
+                  _question('Quand périme-t-il ?'),
                   Material(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(12),
@@ -497,9 +647,15 @@ class _LineSheetState extends State<_LineSheet> {
                         side: const BorderSide(color: StockColors.border),
                       ),
                       leading: const Icon(Icons.event_rounded, color: StockColors.teal),
+                      subtitle: _expiry == null
+                          ? const Text(
+                              'Écrite sur l\'emballage, souvent après « EXP ».',
+                              style: TextStyle(fontSize: 12),
+                            )
+                          : null,
                       title: Text(
                         _expiry == null
-                            ? 'Date de péremption'
+                            ? 'Touchez pour choisir la date'
                             : 'Périme le ${DateFormat('dd/MM/yyyy').format(_expiry!)}',
                         style: TextStyle(
                           fontWeight: _expiry == null ? FontWeight.w500 : FontWeight.w700,
@@ -510,7 +666,8 @@ class _LineSheetState extends State<_LineSheet> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
+                _question(item.requiresFridge ? 'Dans quel frigo le rangez-vous ?' : 'Où le rangez-vous ?'),
                 DropdownButtonFormField<String>(
                   initialValue: places.any((p) => p.id == _locationId) ? _locationId : null,
                   isExpanded: true,
@@ -536,27 +693,18 @@ class _LineSheetState extends State<_LineSheet> {
                   ],
                   onChanged: (v) => setState(() => _locationId = v),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _qtyBl,
-                        onChanged: (_) => setState(() {}),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: stockInput('Sur le bon', hint: 'facultatif', suffix: item.unit),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _qty,
-                        onChanged: (_) => setState(() {}),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: stockInput('Compté', suffix: item.unit),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 14),
+                _question('Combien sont écrits sur le bon de livraison ?'),
+                TextField(
+                  controller: _qtyBl,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: stockInput(
+                    'Quantité sur le bon',
+                    hint: 'facultatif',
+                    suffix: item.unit,
+                    helper: 'Pour repérer un écart entre le bon et ce qui est vraiment arrivé.',
+                  ),
                 ),
                 if (gap)
                   Container(
@@ -586,8 +734,8 @@ class _LineSheetState extends State<_LineSheet> {
                   widget.initial != null
                       ? 'Enregistrer'
                       : widget.step == null || widget.step!.startsWith(widget.step!.split(' / ').last)
-                      ? 'Ajouter ce lot'
-                      : 'Ajouter ce lot et passer au suivant',
+                      ? 'Ajouter ce produit'
+                      : 'Ajouter et passer au produit suivant',
                 ),
               ),
             ],
