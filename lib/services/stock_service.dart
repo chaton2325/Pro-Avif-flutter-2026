@@ -249,6 +249,34 @@ class StockService {
     'note': note,
   });
 
+  /// Historique de ce qui a été utilisé dans les bâtiments (un bâtiment, ou ceux du compte).
+  Future<StockUsage> siteUsage({
+    String? farmId,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? search,
+    int skip = 0,
+    int limit = 50,
+  }) async {
+    String day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final farms = farmId ?? _onlyFarms;
+    final res = Map<String, dynamic>.from(
+      await _get('/sites/usage', {
+        if (farms != null) 'farmIds': farms,
+        if (dateFrom != null) 'dateFrom': day(dateFrom),
+        if (dateTo != null) 'dateTo': day(dateTo),
+        if (search != null && search.isNotEmpty) 'search': search,
+        'skip': '$skip',
+        'limit': '$limit',
+      }),
+    );
+    return StockUsage(
+      total: (res['total'] as num?)?.toInt() ?? 0,
+      entries: _list(res['items']).map(StockSiteEntry.fromMap).toList(),
+      totals: _list(res['totals']).map(StockUsageTotal.fromMap).toList(),
+    );
+  }
+
   /// Mettre en utilisation : des unités EN STOCK passent EN UTILISATION (ex. on ouvre un savon).
   Future<void> openOnSite(
     String farmId, {

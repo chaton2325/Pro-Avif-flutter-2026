@@ -4,6 +4,7 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
+import 'stock_usage_history_screen.dart';
 
 /// « Stock des bâtiments » : combien de chaque matériel il y a dans chaque bâtiment, vu par
 /// bâtiment (ce qu'il a sur place) ou par matériel (où il se trouve, et le total). Lecture
@@ -73,6 +74,8 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
     super.dispose();
   }
 
+  void _history() => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockUsageHistoryScreen()));
+
   Future<void> _load() async {
     try {
       final items = await _api.allSiteItems();
@@ -130,6 +133,13 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
             Text('Matériel présent dans chaque bâtiment', style: TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Déjà utilisé (historique)',
+            icon: const Icon(Icons.history_rounded),
+            onPressed: _history,
+          ),
+        ],
       ),
       body: _error != null
           ? Center(
@@ -161,6 +171,18 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
       children: [
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: StockColors.tealDark,
+            side: const BorderSide(color: StockColors.teal),
+            minimumSize: const Size.fromHeight(44),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: _history,
+          icon: const Icon(Icons.history_rounded),
+          label: const Text('Historique de ce qui est déjà utilisé', style: TextStyle(fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(height: 12),
         SegmentedButton<bool>(
           segments: const [
             ButtonSegment(value: false, icon: Icon(Icons.home_work_outlined), label: Text('Par bâtiment')),

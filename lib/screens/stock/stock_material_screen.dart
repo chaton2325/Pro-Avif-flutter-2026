@@ -8,6 +8,7 @@ import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_transfer_screens.dart';
+import 'stock_usage_history_screen.dart';
 
 /// Matériel dans les bâtiments (M5, maquette écran 23) : ce que chaque bâtiment a sur place
 /// (matériel non consommable), les transferts EN ROUTE (vers un bâtiment ou retour au magasin)
@@ -406,6 +407,16 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Déjà utilisé (historique)',
+            icon: const Icon(Icons.history_rounded),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => StockUsageHistoryScreen(farmId: widget.farmId, farmName: widget.farmName),
+              ),
+            ),
+          ),
           if (widget.canSend)
             IconButton(
               tooltip: 'Inventaire de départ',

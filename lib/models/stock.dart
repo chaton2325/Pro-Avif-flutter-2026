@@ -1015,6 +1015,8 @@ class StockSiteItem {
 /// Une ligne du journal du matériel d'un bâtiment.
 class StockSiteEntry {
   final String id;
+  final String farmName;
+  final String itemId;
   final String itemName;
   final String unit;
   final String lotNumber;
@@ -1026,9 +1028,13 @@ class StockSiteEntry {
   final String? note;
   final String by;
   final DateTime? at;
+  final double opened; // « Mis en utilisation » : combien ont été ouverts
 
   StockSiteEntry({
     required this.id,
+    this.farmName = '',
+    this.itemId = '',
+    this.opened = 0,
     required this.itemName,
     required this.unit,
     required this.lotNumber,
@@ -1057,6 +1063,14 @@ class StockSiteEntry {
 
   factory StockSiteEntry.fromMap(Map<String, dynamic> m) => StockSiteEntry(
     id: m['_id'] as String,
+    farmName: m['farmName'] as String? ?? '',
+    itemId: m['itemId'] as String? ?? '',
+    // Premières lignes sans « opened » : la quantité est dans la remarque « N mis en utilisation ».
+    opened: m['opened'] != null
+        ? _d(m['opened'])
+        : (m['type'] == 'mise_en_utilisation'
+              ? (double.tryParse(((m['note'] as String?) ?? '').split(' ').first.replaceAll(',', '.')) ?? 0)
+              : 0),
     itemName: m['itemName'] as String? ?? '?',
     unit: m['unit'] as String? ?? '',
     lotNumber: m['lotNumber'] as String? ?? 'SANS-LOT',
@@ -1069,6 +1083,45 @@ class StockSiteEntry {
     by: m['by'] as String? ?? '',
     at: stockDate(m['at']),
   );
+}
+
+/// Historique « Déjà utilisé » : totaux par bâtiment × matériel, et le détail (paginé).
+class StockUsageTotal {
+  final String farmId;
+  final String farmName;
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final double used; // sorti du bâtiment (utilisé + terminé)
+  final double opened; // mis en utilisation
+
+  StockUsageTotal({
+    required this.farmId,
+    required this.farmName,
+    required this.itemId,
+    required this.itemName,
+    required this.unit,
+    required this.used,
+    required this.opened,
+  });
+
+  factory StockUsageTotal.fromMap(Map<String, dynamic> m) => StockUsageTotal(
+    farmId: m['farmId'] as String? ?? '',
+    farmName: m['farmName'] as String? ?? '?',
+    itemId: m['itemId'] as String? ?? '',
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    used: _d(m['used']),
+    opened: _d(m['opened']),
+  );
+}
+
+class StockUsage {
+  final int total;
+  final List<StockSiteEntry> entries;
+  final List<StockUsageTotal> totals;
+
+  StockUsage({required this.total, required this.entries, required this.totals});
 }
 
 /// Transfert de matériel : d'un bâtiment vers un autre (to_farm) ou retour au magasin (to_store).
