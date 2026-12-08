@@ -13,6 +13,18 @@ import '../../widgets/stock_widgets.dart';
 /// à la main les besoins prévus, puis envoie la liste à la direction. Une ligne peut indiquer le
 /// bâtiment qui en a besoin : accordée, elle deviendra une livraison « à expédier ». Renvoie true si la liste
 /// a changé (enregistrée, envoyée ou abandonnée).
+/// Stock à jour par article (admin seulement), partagé avec les fenêtres d'ajout de ce fichier.
+Map<String, StockAvailability> _stockNow = {};
+
+/// « dispo 12 (stock 30) » : même disponible que dans la validation.
+String _dispo(String itemId, String unit) {
+  final a = _stockNow[itemId];
+  if (a == null) return 'dispo 0 $unit';
+  return a.stock == a.free
+      ? 'dispo ${stockQty(a.free)} $unit'
+      : 'dispo ${stockQty(a.free)} $unit (stock ${stockQty(a.stock)})';
+}
+
 class StockNeedEditScreen extends StatefulWidget {
   final StockNeed? need; // null : nouvelle liste (pré-remplie avec les propositions AUTO)
 
@@ -55,7 +67,11 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
         MongoService().getFarms(),
         if (widget.need == null) _api.needSuggestions(),
       ]);
+      final stockNow = PermissionService.instance.isAdmin
+          ? await _api.needsAvailability()
+          : <String, StockAvailability>{};
       if (!mounted) return;
+      _stockNow = stockNow;
       setState(() {
         _items = r[0] as List<StockItem>;
         _places = (r[1] as List<StockLocation>).where((l) => l.isActive).toList();
@@ -125,7 +141,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
       keyOf: (i) => i.id,
       labelOf: (i) => i.name,
       subtitleOf: (i) => i.categoryName ?? '',
-      trailingOf: PermissionService.instance.isAdmin ? (i) => 'stock ${stockQty(i.stock)} ${i.unit}' : null,
+      trailingOf: PermissionService.instance.isAdmin ? (i) => _dispo(i.id, i.unit) : null,
       photoOf: (i) => i.photoFileId,
       iconOf: (i) => i.categoryIcon ?? '📦',
       already: {for (final l in _lines ?? <StockNeedLine>[]) l.itemId},
@@ -521,6 +537,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                       [
                         l.farmName != null ? '🏠 ${l.farmName}' : 'pour le magasin',
                         l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
+                        if (PermissionService.instance.isAdmin) _dispo(l.itemId, l.unit),
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
                       ].join(' · '),
                       maxLines: 2,
@@ -657,8 +674,8 @@ class _LineSheetState extends State<_LineSheet> {
             if (widget.line?.auto == true)
               Text(
                 PermissionService.instance.isAdmin
-                    ? 'Proposé automatiquement : stock ${stockQty(widget.line!.stockAtCreation)} / seuil '
-                          '${stockQty(widget.line!.threshold)}'
+                    ? 'Proposé automatiquement (seuil ${stockQty(widget.line!.threshold)}) · '
+                          'aujourd\'hui : ${_dispo(widget.line!.itemId, widget.line!.unit)}'
                     : 'Proposé automatiquement (stock bas)',
                 style: const TextStyle(color: StockColors.muted),
               ),
@@ -674,7 +691,7 @@ class _LineSheetState extends State<_LineSheet> {
                       value: i.id,
                       child: Text(
                         '${i.categoryIcon ?? ''} ${i.name}'
-                        '${PermissionService.instance.isAdmin ? ' · stock ${stockQty(i.stock)}' : ''}',
+                        '${PermissionService.instance.isAdmin ? ' · ${_dispo(i.id, i.unit)}' : ''}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -849,7 +866,7 @@ class _ManySheetState extends State<_ManySheet> {
                           children: [
                             Text(i.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                             Text(
-                              PermissionService.instance.isAdmin ? 'stock ${stockQty(i.stock)} ${i.unit}' : i.unit,
+                              PermissionService.instance.isAdmin ? _dispo(i.id, i.unit) : i.unit,
                               style: const TextStyle(fontSize: 12, color: StockColors.muted),
                             ),
                           ],

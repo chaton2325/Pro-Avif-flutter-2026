@@ -617,11 +617,8 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              ok
-                  ? 'Disponible en stock : ${stockQty(av)} ${d.unit} (il en faut ${stockQty(d.requestedQuantity)})'
-                  : 'Stock insuffisant : ${stockQty(av < 0 ? 0 : av)} ${d.unit} disponible(s) pour '
-                        '${stockQty(d.requestedQuantity)} demandé(s). Impossible de prévalider tant que le '
-                        "stock n'est pas là : attendez une réception, ou refusez la demande.",
+              '${d.stockDetail == null ? '' : '${d.stockDetail!.detail(d.unit)}\n'}'
+              '${ok ? 'Il en faut ${stockQty(d.requestedQuantity)} : vous pouvez prévalider.' : 'Stock insuffisant : ${stockQty(av < 0 ? 0 : av)} ${d.unit} disponible(s) pour ${stockQty(d.requestedQuantity)} demandé(s). Impossible de prévalider tant que le stock n\'est pas là : attendez une réception, ou refusez la demande.'}',
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color, height: 1.35),
             ),
           ),

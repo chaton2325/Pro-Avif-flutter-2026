@@ -354,6 +354,12 @@ class StockService {
 
   Future<StockNeed> need(String id) async => StockNeed.fromMap(Map<String, dynamic>.from(await _get('/needs/$id')));
 
+  /// Stock à jour de chaque article (physique, à vérifier, réservé, disponible).
+  Future<Map<String, StockAvailability>> needsAvailability() async {
+    final m = Map<String, dynamic>.from(await _get('/needs/availability'));
+    return {for (final e in m.entries) e.key: StockAvailability.fromMap(Map<String, dynamic>.from(e.value as Map))};
+  }
+
   /// Articles sensibles sous leur seuil, à proposer automatiquement.
   Future<List<StockNeedLine>> needSuggestions() async =>
       _list(await _get('/needs/suggestions')).map(StockNeedLine.fromMap).toList();

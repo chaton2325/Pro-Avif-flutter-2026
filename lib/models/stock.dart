@@ -840,6 +840,7 @@ class StockDelivery {
   final double returnedQuantity;
   final List<StockDeliveryReturn> returns;
   final double? available; // à prévalider : disponible en stock pour cet article
+  final StockAvailability? stockDetail; // à prévalider : stock, réservé, à vérifier, disponible
 
   StockDelivery({
     required this.id,
@@ -881,6 +882,7 @@ class StockDelivery {
     this.returnedQuantity = 0,
     this.returns = const [],
     this.available,
+    this.stockDetail,
   }) : requestedQuantity = requestedQuantity ?? quantity;
 
   bool get inTransit => status == 'in_transit';
@@ -938,6 +940,9 @@ class StockDelivery {
         for (final x in (m['returns'] as List? ?? [])) StockDeliveryReturn.fromMap(Map<String, dynamic>.from(x)),
       ],
       available: _dn(m['available']),
+      stockDetail: m['stockDetail'] == null
+          ? null
+          : StockAvailability.fromMap(Map<String, dynamic>.from(m['stockDetail'] as Map)),
     );
   }
 }
@@ -1232,6 +1237,34 @@ class StockNeedLine {
   );
 }
 
+/// Stock d'un article, à jour : physique (tous les lots), dont « à vérifier », déjà réservé
+/// (demandes prévalidées ou accordées encore à expédier) et disponible pour valider.
+class StockAvailability {
+  final double stock;
+  final double toCheck;
+  final double reserved;
+  final double available;
+
+  const StockAvailability({this.stock = 0, this.toCheck = 0, this.reserved = 0, this.available = 0});
+
+  factory StockAvailability.fromMap(Map<String, dynamic> m) => StockAvailability(
+    stock: _d(m['stock']),
+    toCheck: _d(m['toCheck']),
+    reserved: _d(m['reserved']),
+    available: _d(m['available']),
+  );
+
+  double get free => available < 0 ? 0 : available;
+
+  /// « En stock : 30 · réservé : 18 · à vérifier : 5 · disponible : 7 ».
+  String detail(String unit) => [
+    'En stock : ${stockQty(stock)}',
+    if (reserved > 0) 'réservé : ${stockQty(reserved)}',
+    if (toCheck > 0) 'à vérifier : ${stockQty(toCheck)}',
+    'disponible : ${stockQty(free)} $unit',
+  ].join(' · ');
+}
+
 /// Liste des besoins : brouillon (magasinier) → envoyée → validée (direction).
 class StockNeed {
   final String id;
@@ -1255,6 +1288,7 @@ class StockNeed {
   final List<StockNeedLine> preview; // premiers produits (carte de la liste)
   final List<String> farms; // bâtiments concernés
   final Map<String, double> available; // envoyée : disponible par article (itemId)
+  final Map<String, StockAvailability> stockDetail; // brouillon / envoyée : détail par article
 
   StockNeed({
     required this.id,
@@ -1277,6 +1311,7 @@ class StockNeed {
     this.preview = const [],
     this.farms = const [],
     this.available = const {},
+    this.stockDetail = const {},
   });
 
   bool get draft => status == 'draft';
@@ -1312,6 +1347,10 @@ class StockNeed {
           ? ({for (final l in lines) l.farmName}.whereType<String>().toList()..sort())
           : [for (final f in m['farms'] as List) f.toString()],
       available: {for (final e in Map<String, dynamic>.from(m['available'] as Map? ?? {}).entries) e.key: _d(e.value)},
+      stockDetail: {
+        for (final e in Map<String, dynamic>.from(m['stockDetail'] as Map? ?? {}).entries)
+          e.key: StockAvailability.fromMap(Map<String, dynamic>.from(e.value as Map)),
+      },
     );
   }
 }

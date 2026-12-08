@@ -1051,9 +1051,8 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                     ),
                     if (_editing && _avail(l) != null)
                       Text(
-                        _avail(l)! <= 0
-                            ? 'En stock : 0 ${l.unit} disponible'
-                            : 'En stock : ${stockQty(_avail(l)!)} ${l.unit} disponible(s)',
+                        n.stockDetail[l.itemId]?.detail(l.unit) ??
+                            'Disponible : ${stockQty(_avail(l)! < 0 ? 0 : _avail(l)!)} ${l.unit}',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
