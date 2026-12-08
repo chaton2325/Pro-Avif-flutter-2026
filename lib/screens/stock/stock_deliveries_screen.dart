@@ -125,6 +125,150 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
     if (changed == true && mounted) _loadAll();
   }
 
+  /// Regroupe par liste des besoins (dans l'ordre d'apparition) ; une demande isolée reste seule.
+  List<({String? needNumber, List<StockDelivery> items})> _groupByNeed(List<StockDelivery> items) {
+    final out = <({String? needNumber, List<StockDelivery> items})>[];
+    final index = <String, int>{};
+    for (final d in items) {
+      final n = d.needNumber;
+      if (n == null) {
+        out.add((needNumber: null, items: [d]));
+      } else if (index.containsKey(n)) {
+        out[index[n]!].items.add(d);
+      } else {
+        index[n] = out.length;
+        out.add((needNumber: n, items: [d]));
+      }
+    }
+    return out;
+  }
+
+  Future<void> _openNeed(String needNumber) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _NeedShipScreen(
+          needNumber: needNumber,
+          farmId: widget.farmId,
+          open: (d) => Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => StockDeliveryDetailScreen(
+                deliveryId: d.id,
+                canReceive: _canReceive,
+                canReturn: _canDeliver,
+                canShip: _canShip,
+                canPrevalidate: _canPrevalidate,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (changed == true && mounted) _loadAll();
+  }
+
+  /// Carte d'une liste des besoins à expédier : tous ses produits, un appui pour les expédier.
+  Widget _needCard(String needNumber, List<StockDelivery> items) {
+    const blue = Color(0xFF1E5A96);
+    final farms = {for (final d in items) d.farmName}.toList()..sort();
+    final shown = items.take(5).toList();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _openNeed(needNumber),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFBCD3EC), width: 1.5),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.checklist_rounded, color: blue, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: 'Besoins $needNumber',
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            TextSpan(
+                              text: '  ·  ${items.length} produit${items.length > 1 ? 's' : ''}',
+                              style: const TextStyle(color: StockColors.muted, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                        style: const TextStyle(fontSize: 15),
+                      ),
+                    ),
+                    const StockTag('À EXPÉDIER', background: Color(0xFFEAF2FB), foreground: blue),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2, bottom: 8),
+                  child: Text(
+                    '🏠 ${farms.join(', ')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: StockColors.muted),
+                  ),
+                ),
+                for (final d in shown)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        StockPhoto(fileId: d.photoFileId, fallback: d.categoryIcon, size: 30),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            farms.length > 1 ? '${d.itemName} → ${d.farmName}' : d.itemName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        Text(
+                          '${stockQty(d.requestedQuantity)} ${d.unit}',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: blue),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (items.length > shown.length)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 40, bottom: 4),
+                    child: Text(
+                      '+ ${items.length - shown.length} autre(s) produit(s)',
+                      style: const TextStyle(fontSize: 12.5, color: blue, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                const Divider(height: 16),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _canShip ? 'Ouvrir pour expédier ›' : 'Voir la liste ›',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: blue),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     String tab(String label, String k) => _counts[k] == null ? label : '$label (${_counts[k]})';
@@ -244,7 +388,14 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
                 style: const TextStyle(color: StockColors.muted),
               ),
             ),
-          for (final d in items) stockDeliveryCard(d, onTap: () => _open(d)),
+          // À expédier : les demandes venues d'une même liste des besoins forment une seule carte.
+          if (key == 'pending')
+            for (final g in _groupByNeed(items))
+              g.needNumber == null
+                  ? stockDeliveryCard(g.items.first, onTap: () => _open(g.items.first))
+                  : _needCard(g.needNumber!, g.items)
+          else
+            for (final d in items) stockDeliveryCard(d, onTap: () => _open(d)),
           if (items.length < (_totals[key] ?? 0))
             Center(
               child: OutlinedButton.icon(
@@ -343,4 +494,135 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
       ),
     ),
   );
+}
+
+/// Une liste des besoins à expédier : chacun de ses produits encore « à expédier ». Un appui
+/// ouvre le produit pour choisir son lot et le chauffeur ; la liste se met à jour au retour.
+/// Renvoie (pop) true si quelque chose a été expédié.
+class _NeedShipScreen extends StatefulWidget {
+  final String needNumber;
+  final String? farmId;
+  final Future<bool?> Function(StockDelivery) open;
+
+  const _NeedShipScreen({required this.needNumber, required this.open, this.farmId});
+
+  @override
+  State<_NeedShipScreen> createState() => _NeedShipScreenState();
+}
+
+class _NeedShipScreenState extends State<_NeedShipScreen> {
+  List<StockDelivery>? _items;
+  String? _error;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final (_, _, items) = await StockService.instance.deliveries(
+        status: 'pending',
+        farmId: widget.farmId,
+        limit: 100,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = items.where((d) => d.needNumber == widget.needNumber).toList();
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  Future<void> _open(StockDelivery d) async {
+    final changed = await widget.open(d);
+    if (changed == true) _changed = true;
+    if (mounted) _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.pop(context, _changed);
+      },
+      child: Scaffold(
+        backgroundColor: StockColors.surface,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          foregroundColor: StockColors.ink,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Besoins ${widget.needNumber}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+              Text(
+                items == null ? 'À expédier' : '${items.length} produit${items.length > 1 ? 's' : ''} à expédier',
+                style: const TextStyle(fontSize: 12, color: StockColors.muted),
+              ),
+            ],
+          ),
+        ),
+        body: _error != null
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_error!, style: const TextStyle(color: Color(0xFF9B1C1C))),
+                    const SizedBox(height: 12),
+                    OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
+                  ],
+                ),
+              )
+            : items == null
+            ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
+            : RefreshIndicator(
+                color: StockColors.teal,
+                onRefresh: _load,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                  children: [
+                    if (items.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 60),
+                        child: Column(
+                          children: [
+                            Icon(Icons.check_circle_rounded, size: 48, color: StockColors.ok),
+                            SizedBox(height: 8),
+                            Text(
+                              'Tout est expédié pour cette liste.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEAF2FB),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          'Touchez chaque produit pour choisir son lot et le chauffeur, puis valider son expédition. '
+                          'Les quantités sont celles accordées : elles ne se modifient pas.',
+                          style: TextStyle(fontSize: 12.5, color: Color(0xFF1E5A96), height: 1.35),
+                        ),
+                      ),
+                      for (final d in items) stockDeliveryCard(d, onTap: () => _open(d)),
+                    ],
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
 }
