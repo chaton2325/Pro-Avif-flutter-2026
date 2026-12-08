@@ -185,6 +185,15 @@ class StockService {
     ),
   );
 
+  /// Réceptionner plusieurs livraisons en une fois (toute une liste des besoins) : tout ou rien.
+  Future<void> receiveDeliveries(
+    List<({String deliveryId, double quantity, String state, String? note})> lines,
+  ) async => _post('/deliveries/receive-batch', {
+    'lines': [
+      for (final l in lines) {'deliveryId': l.deliveryId, 'quantity': l.quantity, 'state': l.state, 'note': l.note},
+    ],
+  });
+
   /// Retour en stock (correction d'une erreur) dans le lot et le lieu d'origine.
   Future<StockDelivery> returnDelivery(String id, {required double quantity, required String reason}) async =>
       StockDelivery.fromMap(

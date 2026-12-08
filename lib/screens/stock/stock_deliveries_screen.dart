@@ -8,6 +8,7 @@ import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_delivery_detail_screen.dart';
 import 'stock_lot_chooser.dart';
+import 'stock_need_receive_screen.dart';
 import 'stock_settings_screen.dart' show showStockDriverSheet;
 
 /// Livraisons aux bâtiments (maquette écrans 09 et 24) : À EXPÉDIER (demandes, y compris celles
@@ -126,11 +127,15 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
   }
 
   /// Regroupe (dans l'ordre d'apparition) par liste des besoins si [byNeed] (À expédier).
-  List<({String? needNumber, List<StockDelivery> items})> _group(List<StockDelivery> items, {bool byNeed = false}) {
+  List<({String? needNumber, List<StockDelivery> items})> _group(
+    List<StockDelivery> items, {
+    bool byNeed = false,
+    bool byFarm = false,
+  }) {
     final out = <({String? needNumber, List<StockDelivery> items})>[];
     final index = <String, int>{};
     for (final d in items) {
-      final key = byNeed && d.needNumber != null ? 'n:${d.needNumber}' : null;
+      final key = byNeed && d.needNumber != null ? 'n:${d.needNumber}${byFarm ? '|${d.farmId}' : ''}' : null;
       if (key == null) {
         out.add((needNumber: null, items: [d]));
       } else if (index.containsKey(key)) {
@@ -145,7 +150,12 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
 
   /// Une carte par groupe : liste des besoins, ou livraison seule.
   Widget _groupCard(({String? needNumber, List<StockDelivery> items}) g, String key) {
-    if (g.needNumber != null) return _needCard(g.needNumber!, g.items);
+    if (g.needNumber != null && key == 'in_transit') {
+      // Une seule livraison de la liste en route : sa carte habituelle suffit.
+      if (g.items.length > 1) return _needCard(g.needNumber!, g.items, receive: true);
+    } else if (g.needNumber != null) {
+      return _needCard(g.needNumber!, g.items);
+    }
     final first = g.items.first;
     return stockDeliveryCard(first, onTap: () => _open(first));
   }
@@ -176,7 +186,19 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
   }
 
   /// Carte d'une liste des besoins à expédier : tous ses produits, un appui pour les expédier.
-  Widget _needCard(String needNumber, List<StockDelivery> items) {
+  /// Réceptionner toute une liste arrivée au bâtiment (sinon : la voir, livraison par livraison).
+  Future<void> _openReceive(String needNumber, List<StockDelivery> items) async {
+    if (!_canReceive) return _open(items.first);
+    final done = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StockNeedReceiveScreen(needNumber: needNumber, items: items),
+      ),
+    );
+    if (done == true && mounted) _loadAll();
+  }
+
+  Widget _needCard(String needNumber, List<StockDelivery> items, {bool receive = false}) {
     const blue = Color(0xFF1E5A96);
     final farms = {for (final d in items) d.farmName}.toList()..sort();
     final shown = items.take(5).toList();
@@ -187,7 +209,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => _openNeed(needNumber),
+          onTap: () => receive ? _openReceive(needNumber, items) : _openNeed(needNumber),
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
             decoration: BoxDecoration(
@@ -218,7 +240,9 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
                         style: const TextStyle(fontSize: 15),
                       ),
                     ),
-                    const StockTag('À EXPÉDIER', background: Color(0xFFEAF2FB), foreground: blue),
+                    receive
+                        ? const StockTag('EN ROUTE', background: StockColors.warnTint, foreground: StockColors.warn)
+                        : const StockTag('À EXPÉDIER', background: Color(0xFFEAF2FB), foreground: blue),
                   ],
                 ),
                 Padding(
@@ -264,7 +288,9 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    _canShip ? 'Ouvrir pour expédier ›' : 'Voir la liste ›',
+                    receive
+                        ? (_canReceive ? 'Réceptionner toute la liste ›' : 'Voir ›')
+                        : (_canShip ? 'Ouvrir pour expédier ›' : 'Voir la liste ›'),
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: blue),
                   ),
                 ),
@@ -368,7 +394,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
             const Padding(
               padding: EdgeInsets.only(bottom: 10),
               child: Text(
-                'Touchez une livraison arrivée au bâtiment pour confirmer la quantité reçue et son état.',
+                'Touchez une liste arrivée au bâtiment pour tout réceptionner en une fois (quantités et état).',
                 style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
               ),
             ),
@@ -383,7 +409,8 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
             ),
           // Une carte par demande : les matériels d'une même demande (DM-…) ensemble ; à expédier,
           // ceux d'une même liste des besoins ensemble.
-          for (final g in _group(items, byNeed: key == 'pending')) _groupCard(g, key),
+          for (final g in _group(items, byNeed: key == 'pending' || key == 'in_transit', byFarm: key == 'in_transit'))
+            _groupCard(g, key),
           if (items.length < (_totals[key] ?? 0))
             Center(
               child: OutlinedButton.icon(
