@@ -641,10 +641,12 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
   Future<void> _deliverLine(StockNeed n, StockNeedLine l) async {
     final List<Farm> farms;
     try {
-      farms = PermissionService.instance.visibleFarms(
-        (await runBlocking(context, () => MongoService().getFarms())).where((f) => f.id != null).toList(),
-        (f) => f.id,
-      )..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      final all = (await runBlocking(context, () => MongoService().getFarms())).where((f) => f.id != null).toList();
+      // Celui qui valide les besoins (ou le magasin central) n'est lié à aucun bâtiment : il
+      // livre à n'importe lequel, même si son compte est rattaché à quelques-uns.
+      farms =
+          (PermissionService.instance.stockCentral ? all : PermissionService.instance.visibleFarms(all, (f) => f.id))
+            ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
       return;
