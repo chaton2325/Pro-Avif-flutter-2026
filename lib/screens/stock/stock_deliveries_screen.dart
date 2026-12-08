@@ -150,6 +150,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
         builder: (_) => _NeedShipScreen(
           needNumber: needNumber,
           farmId: widget.farmId,
+          canShip: _canShip,
           open: (d) => Navigator.push<bool>(
             context,
             MaterialPageRoute(
@@ -496,22 +497,25 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
   );
 }
 
-/// Une liste des besoins à expédier : chacun de ses produits encore « à expédier ». Un appui
-/// ouvre le produit pour choisir son lot et le chauffeur ; la liste se met à jour au retour.
+/// Une liste des besoins à expédier : avancement (expédiés / total), les produits encore à
+/// expédier groupés par bâtiment avec un bouton « Expédier » chacun, puis ceux déjà partis.
 /// Renvoie (pop) true si quelque chose a été expédié.
 class _NeedShipScreen extends StatefulWidget {
   final String needNumber;
   final String? farmId;
+  final bool canShip;
   final Future<bool?> Function(StockDelivery) open;
 
-  const _NeedShipScreen({required this.needNumber, required this.open, this.farmId});
+  const _NeedShipScreen({required this.needNumber, required this.open, this.farmId, this.canShip = false});
 
   @override
   State<_NeedShipScreen> createState() => _NeedShipScreenState();
 }
 
 class _NeedShipScreenState extends State<_NeedShipScreen> {
-  List<StockDelivery>? _items;
+  static const _blue = Color(0xFF1E5A96);
+  List<StockDelivery>? _todo;
+  List<StockDelivery> _done = [];
   String? _error;
   bool _changed = false;
 
@@ -523,14 +527,16 @@ class _NeedShipScreenState extends State<_NeedShipScreen> {
 
   Future<void> _load() async {
     try {
-      final (_, _, items) = await StockService.instance.deliveries(
-        status: 'pending',
-        farmId: widget.farmId,
-        limit: 100,
-      );
+      final api = StockService.instance;
+      final r = await Future.wait([
+        api.deliveries(status: 'pending', farmId: widget.farmId, limit: 100),
+        api.deliveries(status: 'in_transit,received', farmId: widget.farmId, limit: 100),
+      ]);
       if (!mounted) return;
+      bool mine(StockDelivery d) => d.needNumber == widget.needNumber;
       setState(() {
-        _items = items.where((d) => d.needNumber == widget.needNumber).toList();
+        _todo = r[0].$3.where(mine).toList()..sort((a, b) => a.farmName.compareTo(b.farmName));
+        _done = r[1].$3.where(mine).toList();
         _error = null;
       });
     } catch (e) {
@@ -546,7 +552,7 @@ class _NeedShipScreenState extends State<_NeedShipScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _items;
+    final todo = _todo;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -555,17 +561,13 @@ class _NeedShipScreenState extends State<_NeedShipScreen> {
       child: Scaffold(
         backgroundColor: StockColors.surface,
         appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          foregroundColor: StockColors.ink,
+          backgroundColor: StockColors.tealDark,
+          foregroundColor: Colors.white,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Besoins ${widget.needNumber}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-              Text(
-                items == null ? 'À expédier' : '${items.length} produit${items.length > 1 ? 's' : ''} à expédier',
-                style: const TextStyle(fontSize: 12, color: StockColors.muted),
-              ),
+              Text('Besoins ${widget.needNumber}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+              const Text('Expédition de la liste', style: TextStyle(fontSize: 12, color: Colors.white70)),
             ],
           ),
         ),
@@ -580,7 +582,7 @@ class _NeedShipScreenState extends State<_NeedShipScreen> {
                   ],
                 ),
               )
-            : items == null
+            : todo == null
             ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
             : RefreshIndicator(
                 color: StockColors.teal,
@@ -588,40 +590,303 @@ class _NeedShipScreenState extends State<_NeedShipScreen> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
                   children: [
-                    if (items.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 60),
-                        child: Column(
-                          children: [
-                            Icon(Icons.check_circle_rounded, size: 48, color: StockColors.ok),
-                            SizedBox(height: 8),
-                            Text(
-                              'Tout est expédié pour cette liste.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ],
-                        ),
-                      )
-                    else ...[
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEAF2FB),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Text(
-                          'Touchez chaque produit pour choisir son lot et le chauffeur, puis valider son expédition. '
-                          'Les quantités sont celles accordées : elles ne se modifient pas.',
-                          style: TextStyle(fontSize: 12.5, color: Color(0xFF1E5A96), height: 1.35),
-                        ),
-                      ),
-                      for (final d in items) stockDeliveryCard(d, onTap: () => _open(d)),
+                    _progress(todo),
+                    if (todo.isNotEmpty && widget.canShip) _howTo(),
+                    if (todo.isEmpty) _allDone(),
+                    if (todo.isNotEmpty) ...[
+                      _section('À EXPÉDIER', todo.length, _blue),
+                      for (final farm in {for (final d in todo) d.farmName}) ...[
+                        _farmHeader(farm, todo.where((d) => d.farmName == farm).length),
+                        for (final d in todo.where((d) => d.farmName == farm)) _todoCard(d, todo.indexOf(d) + 1),
+                      ],
+                    ],
+                    if (_done.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      _section('DÉJÀ EXPÉDIÉS', _done.length, StockColors.ok),
+                      for (final d in _done) _doneRow(d),
                     ],
                   ],
                 ),
               ),
+      ),
+    );
+  }
+
+  /// Avancement : combien de produits de la liste sont partis.
+  Widget _progress(List<StockDelivery> todo) {
+    final total = todo.length + _done.length;
+    final done = _done.length;
+    final farms = {
+      for (final d in [...todo, ..._done]) d.farmName,
+    }.toList()..sort();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: StockColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '$done / $total',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: done == total ? StockColors.ok : _blue,
+                        ),
+                      ),
+                      TextSpan(
+                        text: '  produit${total > 1 ? 's' : ''} expédié${done > 1 ? 's' : ''}',
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: StockColors.ink),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (todo.isNotEmpty)
+                StockTag(
+                  '${todo.length} RESTANT${todo.length > 1 ? 'S' : ''}',
+                  background: const Color(0xFFEAF2FB),
+                  foreground: _blue,
+                )
+              else
+                const StockTag('TERMINÉ', background: StockColors.okTint, foreground: StockColors.ok),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: total == 0 ? 0 : done / total,
+              minHeight: 8,
+              backgroundColor: const Color(0xFFEAF2FB),
+              color: done == total ? StockColors.ok : _blue,
+            ),
+          ),
+          if (farms.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('🏠 Pour : ${farms.join(', ')}', style: const TextStyle(fontSize: 12.5, color: StockColors.muted)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _howTo() {
+    Widget step(String n, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 10,
+            backgroundColor: _blue,
+            child: Text(
+              n,
+              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontSize: 12.5, color: _blue, height: 1.3)),
+          ),
+        ],
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      decoration: BoxDecoration(color: const Color(0xFFEAF2FB), borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        children: [
+          step('1', 'Touchez « Expédier » sur un produit.'),
+          step('2', 'Choisissez le lot d\'où il sort et le chauffeur.'),
+          step('3', 'Validez : le stock diminue et le produit part en route.'),
+        ],
+      ),
+    );
+  }
+
+  Widget _allDone() => Container(
+    margin: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(color: StockColors.okTint, borderRadius: BorderRadius.circular(14)),
+    child: const Column(
+      children: [
+        Icon(Icons.check_circle_rounded, size: 44, color: StockColors.ok),
+        SizedBox(height: 6),
+        Text(
+          'Tout est expédié pour cette liste.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontWeight: FontWeight.w800, color: StockColors.ok),
+        ),
+      ],
+    ),
+  );
+
+  Widget _section(String title, int count, Color color) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      '$title ($count)',
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .6, color: color),
+    ),
+  );
+
+  Widget _farmHeader(String farm, int count) => Padding(
+    padding: const EdgeInsets.only(top: 4, bottom: 8),
+    child: Row(
+      children: [
+        const Icon(Icons.home_work_outlined, size: 18, color: StockColors.ink),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(farm, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+        ),
+        Text('$count produit${count > 1 ? 's' : ''}', style: const TextStyle(fontSize: 12, color: StockColors.muted)),
+      ],
+    ),
+  );
+
+  Widget _todoCard(StockDelivery d, int n) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFBCD3EC)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 11,
+              backgroundColor: const Color(0xFFEAF2FB),
+              child: Text(
+                '$n',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _blue),
+              ),
+            ),
+            const SizedBox(width: 8),
+            StockPhoto(fileId: d.photoFileId, fallback: d.categoryIcon, size: 48),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(d.itemName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                  Text(d.number, style: const TextStyle(fontSize: 12, color: StockColors.muted)),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  stockQty(d.requestedQuantity),
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _blue),
+                ),
+                Text(d.unit, style: const TextStyle(fontSize: 11.5, color: StockColors.muted)),
+              ],
+            ),
+          ],
+        ),
+        if (d.note != null && d.note!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 30),
+            child: Text('« ${d.note} »', style: const TextStyle(fontSize: 12, color: StockColors.muted)),
+          ),
+        const SizedBox(height: 10),
+        widget.canShip
+            ? FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _blue,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: () => _open(d),
+                icon: const Icon(Icons.local_shipping_rounded, size: 20),
+                label: Text(
+                  'Expédier ${stockQty(d.requestedQuantity)} ${d.unit}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              )
+            : OutlinedButton(
+                style: OutlinedButton.styleFrom(foregroundColor: _blue),
+                onPressed: () => _open(d),
+                child: const Text('Voir le détail'),
+              ),
+      ],
+    ),
+  );
+
+  Widget _doneRow(StockDelivery d) {
+    final received = !d.inTransit;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _open(d),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: StockColors.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: StockColors.ok, size: 20),
+                const SizedBox(width: 8),
+                StockPhoto(fileId: d.photoFileId, fallback: d.categoryIcon, size: 34),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${d.itemName} → ${d.farmName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      Text(
+                        [
+                          if (d.lotNumber.isNotEmpty && d.lotNumber != 'SANS-LOT') 'lot ${d.lotNumber}',
+                          if (d.driverName != null) '🚚 ${d.driverName}',
+                        ].join(' · '),
+                        style: const TextStyle(fontSize: 11.5, color: StockColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${stockQty(d.quantity)} ${d.unit}',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    const SizedBox(height: 2),
+                    received
+                        ? const StockTag('REÇU', background: StockColors.okTint, foreground: StockColors.ok)
+                        : const StockTag('EN ROUTE', background: StockColors.warnTint, foreground: StockColors.warn),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
