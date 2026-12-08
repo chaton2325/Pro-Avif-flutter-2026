@@ -5,6 +5,7 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
+import 'stock_buildings_stock_screen.dart';
 import 'stock_delivery_form_screen.dart';
 import 'stock_item_form_screen.dart';
 import 'stock_location_form_screen.dart';
@@ -43,6 +44,13 @@ const _spaces = [
     'stock.receptionner',
     'stock.livrer',
   ], 'MAG'),
+  _StockSpace('Stock des bâtiments', 'Combien de chaque matériel dans chaque bâtiment', Icons.home_work_outlined, [
+    'stock.voir',
+    'stock.demander',
+    'stock.livrer',
+    'stock.expedier',
+    'stock.recevoir',
+  ], 'BAT'),
   _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
     'stock.temperatures',
     'stock.voir',
@@ -87,7 +95,7 @@ const _homeTab = _StockTab('Accueil', Icons.home_outlined, Icons.home_rounded, [
 const _setupTab = _StockTab('Réglages', Icons.tune_outlined, Icons.tune_rounded, ['M1']);
 const _tabs = [
   _homeTab,
-  _StockTab('Stock', Icons.inventory_2_outlined, Icons.inventory_2_rounded, ['M3', 'MAG', 'M6', 'M2']),
+  _StockTab('Stock', Icons.inventory_2_outlined, Icons.inventory_2_rounded, ['M3', 'MAG', 'BAT', 'M6', 'M2']),
   _StockTab('Mouvements', Icons.local_shipping_outlined, Icons.local_shipping_rounded, ['M4', 'M5', 'M7']),
   _StockTab('Suivi', Icons.query_stats_outlined, Icons.query_stats_rounded, ['M8', 'JRN']),
   _setupTab,
@@ -204,6 +212,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     'M3' => StockCatalogScreen(isAdmin: widget.isAdmin),
     'M4' => StockDeliveriesScreen(isAdmin: widget.isAdmin, farmId: _requestsOnlyFarmId),
     'M5' => StockMaterialScreen(isAdmin: widget.isAdmin),
+    'BAT' => const StockBuildingsStockScreen(),
     'M7' => StockNeedsScreen(isAdmin: widget.isAdmin),
     'M8' => StockTrackingScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
@@ -265,6 +274,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
       final hasSpaces = _visible.isNotEmpty;
       return [
         if (_canRequest) SliverToBoxAdapter(child: _requestCard()),
+        if (_visible.any((s) => s.module == 'BAT')) SliverToBoxAdapter(child: _buildingsStockButton()),
         if (waiting.isNotEmpty) ...[
           SliverToBoxAdapter(child: _sectionTitle('À faire')),
           _spacesGrid(waiting),
@@ -303,6 +313,26 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
       ],
     ];
   }
+
+  /// Bouton bien visible : le stock de chaque matériel dans chaque bâtiment.
+  Widget _buildingsStockButton() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    child: FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: StockColors.teal,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      onPressed: () => _open(_spaces.firstWhere((s) => s.module == 'BAT')),
+      icon: const Icon(Icons.home_work_rounded),
+      label: Text(
+        _attached == null
+            ? 'Stock des bâtiments'
+            : (_attached!.length > 1 ? 'Stock de mes bâtiments' : 'Stock de mon bâtiment'),
+        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+      ),
+    ),
+  );
 
   Widget _navBar(List<_StockTab> tabs, _StockTab tab) {
     Widget icon(IconData i, int badge) => Badge(

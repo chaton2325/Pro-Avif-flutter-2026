@@ -208,6 +208,11 @@ class StockService {
   Future<List<StockSite>> sites() async =>
       _list(await _get('/sites', {if (_onlyFarms != null) 'farmIds': _onlyFarms!})).map(StockSite.fromMap).toList();
 
+  /// Tout le matériel des bâtiments (bâtiment × article × lot) — seulement ceux du compte s'il est rattaché.
+  Future<List<StockSiteItem>> allSiteItems() async => _list(
+    await _get('/sites/items', {if (_onlyFarms != null) 'farmIds': _onlyFarms!}),
+  ).map(StockSiteItem.fromMap).toList();
+
   Future<List<StockSiteItem>> siteItems(String farmId) async =>
       _list(Map<String, dynamic>.from(await _get('/sites/$farmId'))['items']).map(StockSiteItem.fromMap).toList();
 
