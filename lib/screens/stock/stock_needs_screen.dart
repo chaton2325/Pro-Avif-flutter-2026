@@ -955,7 +955,6 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: color),
                 decoration: InputDecoration(
                   isDense: true,
-                  suffixText: l.unit,
                   filled: true,
                   fillColor: Colors.white,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
@@ -966,6 +965,11 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                   ),
                 ),
               ),
+            ),
+            // L'unité à côté du champ, pas dedans : elle cachait le chiffre saisi.
+            Text(
+              l.unit,
+              style: const TextStyle(fontWeight: FontWeight.w700, color: StockColors.muted),
             ),
             round(Icons.add_rounded, v < l.quantity ? () => set(v + 1) : null),
             const SizedBox(width: 4),
