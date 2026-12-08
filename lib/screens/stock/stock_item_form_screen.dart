@@ -113,6 +113,15 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
             ),
             if (_photoId != null)
               ListTile(
+                leading: const Icon(Icons.zoom_in_rounded, color: StockColors.teal),
+                title: const Text('Voir la photo en grand'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showStockPhotoViewer(context, _photoId!);
+                },
+              ),
+            if (_photoId != null)
+              ListTile(
                 leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFF9B1C1C)),
                 title: const Text('Retirer la photo'),
                 onTap: () {
@@ -238,7 +247,7 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      StockPhoto(fileId: _photoId, fallback: cat?.icon ?? '📷', size: 120),
+                      StockPhoto(fileId: _photoId, fallback: cat?.icon ?? '📷', size: 120, zoomable: false),
                       Positioned(
                         right: -6,
                         bottom: -6,

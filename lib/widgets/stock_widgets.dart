@@ -81,16 +81,43 @@ InputDecoration stockInput(String label, {String? hint, String? suffix, String? 
 );
 
 /// Photo d'un article (servie par le module de fichiers du serveur), ou l'icône de sa
-/// catégorie s'il n'en a pas.
+/// catégorie s'il n'en a pas. Partout où elle apparaît, un appui l'ouvre en grand (zoom
+/// avec deux doigts) — sauf [zoomable] = false (ex. fiche où l'appui sert à changer la photo).
 class StockPhoto extends StatelessWidget {
   final String? fileId;
   final String fallback;
   final double size;
+  final bool zoomable;
 
-  const StockPhoto({super.key, this.fileId, this.fallback = '📦', this.size = 48});
+  const StockPhoto({super.key, this.fileId, this.fallback = '📦', this.size = 48, this.zoomable = true});
 
   @override
   Widget build(BuildContext context) {
+    final photo = _photo();
+    if (!zoomable || fileId == null) return photo;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showStockPhotoViewer(context, fileId!),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          photo,
+          if (size >= 40)
+            Positioned(
+              right: 2,
+              bottom: 2,
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(6)),
+                child: Icon(Icons.zoom_in_rounded, size: size >= 64 ? 16 : 12, color: Colors.white),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _photo() {
     final placeholder = Center(
       child: Text(fallback, style: TextStyle(fontSize: size * .45)),
     );
@@ -120,6 +147,53 @@ class StockPhoto extends StatelessWidget {
     );
   }
 }
+
+/// Photo d'un article en plein écran, sur fond noir : zoom et déplacement avec les doigts,
+/// fermeture par la croix ou un appui sur la photo.
+Future<void> showStockPhotoViewer(BuildContext context, String fileId) => showDialog<void>(
+  context: context,
+  barrierColor: Colors.black,
+  useSafeArea: false,
+  builder: (ctx) => Scaffold(
+    backgroundColor: Colors.black,
+    body: Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: () => Navigator.pop(ctx),
+            child: InteractiveViewer(
+              minScale: 1,
+              maxScale: 5,
+              child: Center(
+                child: Image.network(
+                  StockService.instance.photoUrl(fileId),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Text('Photo indisponible', style: TextStyle(color: Colors.white70)),
+                  loadingBuilder: (_, child, progress) =>
+                      progress == null ? child : const CircularProgressIndicator(color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: Colors.white24),
+                tooltip: 'Fermer',
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                onPressed: () => Navigator.pop(ctx),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+);
 
 /// Petite pastille (FRIGO, BAS, DÉSACTIVÉ…).
 class StockTag extends StatelessWidget {
