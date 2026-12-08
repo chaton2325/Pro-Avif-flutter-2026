@@ -473,10 +473,13 @@ class _LineSheetState extends State<_LineSheet> {
 
   Future<void> _pickExpiry() async {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    // Pas de date passée : un produit déjà périmé ne se réceptionne pas.
+    final initial = _expiry == null || _expiry!.isBefore(today) ? DateTime(now.year + 1, now.month, now.day) : _expiry!;
     final d = await showDatePicker(
       context: context,
-      initialDate: _expiry ?? DateTime(now.year + 1, now.month, now.day),
-      firstDate: DateTime(now.year - 1),
+      initialDate: initial,
+      firstDate: today,
       lastDate: DateTime(now.year + 15),
       helpText: 'Date de péremption',
     );
@@ -496,6 +499,10 @@ class _LineSheetState extends State<_LineSheet> {
       err = 'Indiquez le n° de lot (écrit sur l\'emballage) : obligatoire pour ce produit';
     } else if (item.perishable && _expiry == null) {
       err = 'Choisissez la date de péremption : obligatoire pour ce produit';
+    } else if (_expiry != null &&
+        item.perishable &&
+        _expiry!.isBefore(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day))) {
+      err = "La date de péremption est déjà passée : ce produit est périmé, il ne peut pas être reçu";
     } else if (_locationId == null) {
       err = 'Choisissez où vous rangez ce produit';
     } else if (_qtyBl.text.trim().isNotEmpty && (bl == null || bl <= 0)) {
