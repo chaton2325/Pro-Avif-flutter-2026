@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../models/farm.dart';
 import '../../models/stock.dart';
 import '../../services/mongo_service.dart';
+import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
@@ -65,8 +66,13 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
       final r = await Future.wait([MongoService().getFarms(), _api.items()]);
       if (!mounted) return;
       setState(() {
-        _farms = (r[0] as List<Farm>).where((f) => f.id != null).toList()
-          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        // Compte rattaché à des bâtiments : il ne voit et ne demande que pour ceux-là.
+        _farms = PermissionService.instance.visibleFarms(
+          (r[0] as List<Farm>).where((f) => f.id != null).toList(),
+          (f) => f.id,
+        )..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        if (_farmId != null && !_farms!.any((f) => f.id == _farmId)) _farmId = null;
+        if (_farms!.length == 1 && PermissionService.instance.attachedFarmIds != null) _farmId = _farms!.first.id;
         _items = (r[1] as List<StockItem>).where((i) => i.isActive).toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         _error = null;
@@ -167,7 +173,9 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                   isExpanded: true,
                   decoration: stockInput('Bâtiment de destination'),
                   items: [for (final f in farms) DropdownMenuItem(value: f.id!, child: Text(f.name))],
-                  onChanged: widget.lockFarm ? null : (v) => setState(() => _farmId = v),
+                  onChanged: widget.lockFarm || (farms.length == 1 && _farmId == farms.first.id)
+                      ? null
+                      : (v) => setState(() => _farmId = v),
                 ),
                 const SizedBox(height: 18),
                 Text(

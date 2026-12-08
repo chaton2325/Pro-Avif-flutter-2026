@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/farm.dart';
 import '../../models/stock.dart';
 import '../../services/mongo_service.dart';
+import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
@@ -58,8 +59,11 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
       setState(() {
         _items = r[0] as List<StockItem>;
         _places = (r[1] as List<StockLocation>).where((l) => l.isActive).toList();
-        _farms = (r[2] as List<Farm>).where((f) => f.id != null).toList()
-          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        // Compte rattaché à des bâtiments : il n'exprime des besoins que pour ceux-là.
+        _farms = PermissionService.instance.visibleFarms(
+          (r[2] as List<Farm>).where((f) => f.id != null).toList(),
+          (f) => f.id,
+        )..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         _lines = widget.need?.lines.toList() ?? (r[3] as List<StockNeedLine>);
         _dirty = widget.need == null && _lines!.isNotEmpty;
         _error = null;

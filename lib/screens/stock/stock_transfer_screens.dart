@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../models/farm.dart';
 import '../../models/stock.dart';
 import '../../services/mongo_service.dart';
+import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
@@ -140,8 +141,10 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
       final r = await Future.wait([MongoService().getFarms(), _api.locations(type: 'magasin'), _api.drivers()]);
       if (!mounted) return;
       setState(() {
-        _farms = (r[0] as List<Farm>).where((f) => f.id != null).toList()
-          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        _farms = PermissionService.instance.visibleFarms(
+          (r[0] as List<Farm>).where((f) => f.id != null).toList(),
+          (f) => f.id,
+        )..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         _stores = (r[1] as List<StockLocation>).where((l) => l.isActive).toList();
         if (_stores.length == 1) _toStoreId = _stores.first.id;
         _drivers = r[2] as List<StockDriver>;

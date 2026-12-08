@@ -39,6 +39,9 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   bool get _canShip => widget.isAdmin || PermissionService.instance.can('stock.expedier');
   bool get _canRequest => _canDeliver || PermissionService.instance.can('stock.demander');
 
+  /// Compte rattaché à des bâtiments : la liste ne montre que les leurs (filtre du service).
+  bool get _mine => widget.farmId != null || (!widget.isAdmin && PermissionService.instance.attachedFarmIds != null);
+
   @override
   void initState() {
     super.initState();
@@ -132,11 +135,16 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              widget.farmId == null ? 'Livraisons' : 'Mes demandes de matériel',
+              !_mine ? 'Livraisons' : 'Mes demandes de matériel',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             Text(
-              widget.farmId == null ? 'Sorties vers les bâtiments' : (widget.farmName ?? 'Mon bâtiment'),
+              !_mine
+                  ? 'Sorties vers les bâtiments'
+                  : (widget.farmName ??
+                        ((PermissionService.instance.attachedFarmIds?.length ?? 1) > 1
+                            ? 'Mes bâtiments'
+                            : 'Mon bâtiment')),
               style: const TextStyle(fontSize: 12, color: Colors.white70),
             ),
           ],

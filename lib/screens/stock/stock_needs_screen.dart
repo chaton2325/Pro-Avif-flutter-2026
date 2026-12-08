@@ -501,8 +501,10 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
   Future<void> _deliverLine(StockNeed n, StockNeedLine l) async {
     final List<Farm> farms;
     try {
-      farms = (await runBlocking(context, () => MongoService().getFarms())).where((f) => f.id != null).toList()
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      farms = PermissionService.instance.visibleFarms(
+        (await runBlocking(context, () => MongoService().getFarms())).where((f) => f.id != null).toList(),
+        (f) => f.id,
+      )..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
       return;

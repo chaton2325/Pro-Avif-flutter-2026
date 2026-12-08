@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import '../models/access.dart';
 import 'access_service.dart';
+import 'mongo_service.dart';
 
 /// Permissions du compte connecté, tirées du module « Accès & permissions »
 /// (GET /access/effective/...). Les écrans d'accueil l'écoutent : dès qu'un admin accorde
@@ -99,8 +100,24 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
     return const [];
   }
 
+  /// Bâtiments auxquels le compte connecté est rattaché (voir Accès & permissions) : il ne
+  /// voit et ne demande que pour ceux-là. null = aucune restriction (super admin, ou compte
+  /// rattaché à aucun bâtiment). Tant que les permissions ne sont pas chargées : sa ferme.
+  List<String>? get attachedFarmIds {
+    final u = MongoService().currentUser;
+    if (u?.role == 'admin') return null;
+    final ids = _access?.farmIds ?? [if (u?.farmId != null) u!.farmId!];
+    return ids.isEmpty ? null : ids;
+  }
+
+  /// Garde seulement les bâtiments que le compte a le droit de voir.
+  List<T> visibleFarms<T>(List<T> farms, String? Function(T) idOf) {
+    final only = attachedFarmIds;
+    return only == null ? farms : farms.where((f) => only.contains(idOf(f))).toList();
+  }
+
   String _signature(EffectiveAccess? a) => a == null
       ? ''
-      : (a.permissions.map((p) => '${p.key}:${p.all}:${p.farmIds.join(',')}:${p.usineIds.join(',')}').toList()..sort())
-          .join('|');
+      : '${(a.permissions.map((p) => '${p.key}:${p.all}:${p.farmIds.join(',')}:${p.usineIds.join(',')}').toList()..sort()).join('|')}'
+            '#${a.farmIds.join(',')}';
 }

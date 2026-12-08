@@ -5,7 +5,6 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
-import '../../services/mongo_service.dart';
 import 'stock_delivery_form_screen.dart';
 import 'stock_item_form_screen.dart';
 import 'stock_location_form_screen.dart';
@@ -320,17 +319,21 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   /// Demander du matériel (ravitaillement d'un bâtiment) : stock.demander, ou stock.livrer.
   bool get _canRequest => widget.isAdmin || _perms.canAny(['stock.demander', 'stock.livrer']);
 
-  /// Un compte qui demande seulement (sans livrer ni expédier) le fait pour SON bâtiment.
+  /// Bâtiments auxquels le compte est rattaché (quel que soit son rôle) : il ne demande et ne
+  /// voit que pour ceux-là. null = tous (super admin, ou compte rattaché à aucun bâtiment).
+  List<String>? get _attached => widget.isAdmin ? null : _perms.attachedFarmIds;
+
+  /// Rattaché à un seul bâtiment : il est choisi d'office.
   String? get _ownFarmId {
-    if (widget.isAdmin || _perms.canAny(['stock.livrer', 'stock.expedier'])) return null;
-    return MongoService().currentUser?.farmId;
+    final a = _attached;
+    return a != null && a.length == 1 ? a.first : null;
   }
 
   /// Compte qui ne fait que DEMANDER (ni livrer, ni expédier, ni recevoir) : les Livraisons ne
   /// montrent que les demandes de son bâtiment.
   String? get _requestsOnlyFarmId {
     if (widget.isAdmin || _perms.canAny(['stock.livrer', 'stock.expedier', 'stock.recevoir'])) return null;
-    return MongoService().currentUser?.farmId;
+    return _ownFarmId;
   }
 
   Future<void> _request() async {
@@ -360,7 +363,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   /// Carte bien visible : demander à être ravitaillé en matériel, et suivre ses demandes.
   Widget _requestCard() {
     const orange = Color(0xFFE07B12);
-    final mine = _ownFarmId != null;
+    final mine = _attached != null;
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.all(12),

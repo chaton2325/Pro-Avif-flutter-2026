@@ -223,13 +223,18 @@ class EffectiveAccess {
   final List<EffectivePermission> permissions;
   final List<String> modules;
 
-  EffectiveAccess({required this.permissions, required this.modules});
+  /// Bâtiments auxquels le compte est rattaché (sa ferme + les fermes du périmètre de ses
+  /// rôles). Vide = rattaché à aucun bâtiment.
+  final List<String> farmIds;
+
+  EffectiveAccess({required this.permissions, required this.modules, this.farmIds = const []});
 
   factory EffectiveAccess.fromMap(Map<String, dynamic> m) => EffectiveAccess(
     permissions: (m['permissions'] as List)
         .map((p) => EffectivePermission.fromMap(Map<String, dynamic>.from(p)))
         .toList(),
     modules: List<String>.from(m['modules'] ?? const []),
+    farmIds: List<String>.from(m['farmIds'] ?? const []),
   );
 
   /// Vrai si la permission est accordée (sur la ferme / l'usine donnée si précisée).

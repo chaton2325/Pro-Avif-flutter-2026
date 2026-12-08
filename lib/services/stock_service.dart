@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../models/stock.dart';
 import 'mongo_service.dart';
+import 'permission_service.dart';
 
 /// Erreur renvoyée par l'API du stock, avec le message lisible du serveur.
 class StockException implements Exception {
@@ -23,6 +24,10 @@ class StockService {
   String get _base => '$_root/stock';
 
   String get _actor => MongoService().currentUser?.name ?? MongoService().currentUsineUser?.name ?? 'app';
+
+  /// Bâtiments du compte rattaché (« a,b »), null s'il les voit tous : envoyé aux listes
+  /// (livraisons, transferts, matériel sur site, pastilles) pour qu'il ne voie que les siens.
+  String? get _onlyFarms => PermissionService.instance.attachedFarmIds?.join(',');
 
   Map<String, String> get _headers => {'Content-Type': 'application/json', 'X-Actor': _actor};
 
@@ -119,6 +124,7 @@ class StockService {
       await _get('/deliveries', {
         if (status != null) 'status': status,
         if (farmId != null) 'farmId': farmId,
+        if (farmId == null && _onlyFarms != null) 'farmIds': _onlyFarms!,
         if (gaps) 'gaps': 'true',
         'skip': '$skip',
         'limit': '$limit',
@@ -152,13 +158,15 @@ class StockService {
     required List<({String itemId, double quantity})> lines,
     String? note,
   }) async => [
-    for (final m in await _post('/deliveries/batch', {
-      'farmId': farmId,
-      'note': note,
-      'lines': [
-        for (final l in lines) {'itemId': l.itemId, 'quantity': l.quantity},
-      ],
-    }) as List)
+    for (final m
+        in await _post('/deliveries/batch', {
+              'farmId': farmId,
+              'note': note,
+              'lines': [
+                for (final l in lines) {'itemId': l.itemId, 'quantity': l.quantity},
+              ],
+            })
+            as List)
       StockDelivery.fromMap(Map<String, dynamic>.from(m)),
   ];
 
@@ -197,7 +205,8 @@ class StockService {
       );
 
   // --- Matériel sur site et transferts (M5) -----------------------------------------------
-  Future<List<StockSite>> sites() async => _list(await _get('/sites')).map(StockSite.fromMap).toList();
+  Future<List<StockSite>> sites() async =>
+      _list(await _get('/sites', {if (_onlyFarms != null) 'farmIds': _onlyFarms!})).map(StockSite.fromMap).toList();
 
   Future<List<StockSiteItem>> siteItems(String farmId) async =>
       _list(Map<String, dynamic>.from(await _get('/sites/$farmId'))['items']).map(StockSiteItem.fromMap).toList();
@@ -231,6 +240,7 @@ class StockService {
       await _get('/transfers', {
         if (status != null) 'status': status,
         if (farmId != null) 'farmId': farmId,
+        if (farmId == null && _onlyFarms != null) 'farmIds': _onlyFarms!,
         'skip': '$skip',
         'limit': '$limit',
       }),
@@ -255,16 +265,18 @@ class StockService {
     String? driverId,
     String? reason,
   }) async => [
-    for (final m in await _post('/transfers/batch', {
-      'fromFarmId': fromFarmId,
-      'lines': [
-        for (final l in lines) {'itemId': l.itemId, 'lotNumber': l.lotNumber, 'quantity': l.quantity},
-      ],
-      'toFarmId': toFarmId,
-      'toLocationId': toLocationId,
-      'driverId': driverId,
-      'reason': reason,
-    }) as List)
+    for (final m
+        in await _post('/transfers/batch', {
+              'fromFarmId': fromFarmId,
+              'lines': [
+                for (final l in lines) {'itemId': l.itemId, 'lotNumber': l.lotNumber, 'quantity': l.quantity},
+              ],
+              'toFarmId': toFarmId,
+              'toLocationId': toLocationId,
+              'driverId': driverId,
+              'reason': reason,
+            })
+            as List)
       StockTransfer.fromMap(Map<String, dynamic>.from(m)),
   ];
 
@@ -523,8 +535,9 @@ class StockService {
 
   // --- Suivi et alertes (M8) -----------------------------------------------------------------
   /// Ce qui attend quelqu'un (chiffres des cartes de l'accueil).
-  Future<Map<String, int>> todo() async =>
-      Map<String, dynamic>.from(await _get('/todo')).map((k, v) => MapEntry(k, (v as num).toInt()));
+  Future<Map<String, int>> todo() async => Map<String, dynamic>.from(
+    await _get('/todo', {if (_onlyFarms != null) 'farmIds': _onlyFarms!}),
+  ).map((k, v) => MapEntry(k, (v as num).toInt()));
 
   /// Ligne accordée : crée sa livraison « à expédier » vers le bâtiment choisi.
   Future<StockNeed> deliverNeedLine(String needId, String lineId, {required String farmId}) async => StockNeed.fromMap(
