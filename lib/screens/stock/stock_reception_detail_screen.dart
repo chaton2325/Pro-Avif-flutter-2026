@@ -7,9 +7,11 @@ import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_reception_form_screen.dart';
 
-/// Détail d'une réception (maquette écran 18). Le comptable valide (entrée en stock de chaque
-/// lot, quantité comptée) ou refuse avec un motif ; le magasinier corrige une réception
-/// refusée et la renvoie. Renvoie (pop) true si quelque chose a changé.
+/// Détail d'une réception (maquette écran 18). La personne qui valide (stock.valider_reception)
+/// saisit le coût unitaire en FCFA de chaque ligne, puis valide : chaque lot entre AUSSITÔT en
+/// stock (quantité comptée) avec son coût. Elle peut aussi refuser avec un motif ; le magasinier
+/// corrige une réception refusée et la renvoie. Les coûts ne sont montrés qu'à qui peut valider.
+/// Renvoie (pop) true si quelque chose a changé.
 class StockReceptionDetailScreen extends StatefulWidget {
   final String receptionId;
   final bool canValidate;
@@ -33,6 +35,24 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
   StockReception? _r;
   String? _error;
   bool _changed = false;
+  final Map<int, TextEditingController> _costs = {}; // coût unitaire FCFA, par n° de ligne
+
+  TextEditingController _costCtl(int i) => _costs.putIfAbsent(i, TextEditingController.new);
+
+  double? _cost(int i) {
+    final t = _costCtl(i).text.trim().replaceAll(' ', '').replaceAll(',', '.');
+    return t.isEmpty ? null : double.tryParse(t);
+  }
+
+  double get _total {
+    final r = _r;
+    if (r == null) return 0;
+    var t = 0.0;
+    for (var i = 0; i < r.lines.length; i++) {
+      t += (_cost(i) ?? 0) * r.lines[i].quantity;
+    }
+    return t;
+  }
 
   @override
   void initState() {
@@ -43,6 +63,9 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
   @override
   void dispose() {
     _comment.dispose();
+    for (final c in _costs.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -62,32 +85,40 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
 
   Future<void> _validate() async {
     final r = _r!;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Valider la réception ?'),
-        content: Text(
-          '${r.lines.length} lot(s) vont entrer en stock (quantités comptées).'
-          '${r.gapsCount > 0 ? '\n\n${r.gapsCount} écart(s) avec le bon de livraison.' : ''}',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: StockColors.ok),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Valider'),
-          ),
-        ],
-      ),
+    // Un coût unitaire (FCFA) pour chaque ligne, obligatoire.
+    for (var i = 0; i < r.lines.length; i++) {
+      final c = _cost(i);
+      if (c == null || c < 0) {
+        stockSnack(context, 'Ligne ${i + 1} (${r.lines[i].itemName}) : indiquez le coût unitaire en FCFA');
+        return;
+      }
+    }
+    final costs = [for (var i = 0; i < r.lines.length; i++) _cost(i)!];
+    final ok = await stockConfirm(
+      context,
+      title: 'Valider la réception ?',
+      lines: [
+        'Êtes-vous sûr de vouloir valider ${r.number} ? Les produits entrent en stock tout de suite :',
+        for (var i = 0; i < r.lines.length; i++)
+          '• ${stockQty(r.lines[i].quantity)} ${r.lines[i].unit} de ${r.lines[i].itemName} × '
+              '${stockFcfa(costs[i])} = ${stockFcfa(costs[i] * r.lines[i].quantity)}',
+        'Coût total : ${stockFcfa(_total)}',
+        if (r.gapsCount > 0)
+          '${r.gapsCount} écart(s) avec le bon de livraison : ce sont les quantités comptées qui entrent.',
+      ],
+      confirm: 'Oui, valider',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     try {
       final comment = _comment.text.trim();
-      final res = await runBlocking(context, () => _api.validateReception(r.id, comment.isEmpty ? null : comment));
+      final res = await runBlocking(
+        context,
+        () => _api.validateReception(r.id, comment.isEmpty ? null : comment, costs),
+      );
       if (!mounted) return;
       _changed = true;
       setState(() => _r = res);
-      stockSnack(context, 'Réception validée : le stock est à jour', ok: true);
+      stockSnack(context, 'Réception validée : les produits sont entrés en stock', ok: true);
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
     }
@@ -110,6 +141,18 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
       stockSnack(context, 'Indiquez le motif du refus');
       return;
     }
+    final ok = await stockConfirm(
+      context,
+      title: 'Refuser la réception ?',
+      lines: [
+        'Êtes-vous sûr de vouloir refuser ${_r!.number} ?',
+        'Motif : $reason',
+        "Rien n'entre en stock. Elle revient au magasinier pour correction.",
+      ],
+      confirm: 'Oui, refuser',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
     try {
       final res = await runBlocking(context, () => _api.refuseReception(_r!.id, reason));
       if (!mounted) return;
@@ -193,7 +236,17 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
                       ],
                     ),
                     const SizedBox(height: 14),
-                    for (final l in r.lines) _line(l),
+                    if (r.pending && widget.canValidate)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Indiquez le coût unitaire en FCFA de chaque produit, puis validez : '
+                          'les produits entrent en stock aussitôt.',
+                          style: TextStyle(fontSize: 13, color: StockColors.muted, height: 1.35),
+                        ),
+                      ),
+                    for (var i = 0; i < r.lines.length; i++) _line(r, i),
+                    if (widget.canValidate && (r.pending || r.totalCost != null)) _totalBox(r),
                     if (r.note != null) ...[
                       const SizedBox(height: 6),
                       Text('Remarque du magasinier : ${r.note}', style: const TextStyle(color: StockColors.muted)),
@@ -329,8 +382,32 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
     ),
   );
 
-  Widget _line(ReceptionLine l) {
+  /// Coût total de la réception (saisie en cours, ou enregistré après validation).
+  Widget _totalBox(StockReception r) {
+    final total = r.pending ? _total : (r.totalCost ?? 0);
+    return Container(
+      margin: const EdgeInsets.only(top: 2, bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: StockColors.tealTint, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text('Coût total de la réception', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          Text(
+            stockFcfa(total),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: StockColors.tealDark),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _line(StockReception r, int i) {
+    final l = r.lines[i];
     final exp = l.expiryDate == null ? null : DateTime.tryParse(l.expiryDate!);
+    final editCost = r.pending && widget.canValidate;
+    final c = editCost ? _cost(i) : l.unitCost;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
@@ -339,43 +416,73 @@ class _StockReceptionDetailScreenState extends State<StockReceptionDetailScreen>
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: l.hasGap ? const Color(0xFFF1D28F) : StockColors.border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          StockPhoto(fileId: l.photoFileId, fallback: l.categoryIcon, size: 52),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l.itemName, style: const TextStyle(fontWeight: FontWeight.w800)),
-                Text(
-                  [
-                    l.noLot ? 'sans n° de lot' : 'lot ${l.lotNumber}',
-                    if (exp != null) 'exp. ${DateFormat('MM/yyyy').format(exp)}',
-                    '${l.locationType == 'frigo' ? '❄ ' : ''}${l.locationName}',
-                  ].join(' · '),
-                  style: const TextStyle(fontSize: 12, color: StockColors.muted),
-                ),
-                if (l.hasGap)
-                  Text(
-                    'BL : ${stockQty(l.quantityDelivered!)} · compté : ${stockQty(l.quantity)} ${l.unit}',
-                    style: const TextStyle(fontSize: 12, color: StockColors.warn, fontWeight: FontWeight.w700),
-                  ),
-              ],
+          _lineRow(l, exp),
+          if (editCost) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _costCtl(i),
+              onChanged: (_) => setState(() {}),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: stockInput(
+                'Coût unitaire',
+                hint: 'ex. 2500',
+                suffix: 'FCFA / ${l.unit}',
+                helper: c == null ? 'Obligatoire pour valider' : 'Total de la ligne : ${stockFcfa(c * l.quantity)}',
+              ),
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('${stockQty(l.quantity)} ${l.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              l.hasGap
-                  ? const StockTag('ÉCART', background: StockColors.warnTint, foreground: StockColors.warn)
-                  : const StockTag('OK', background: StockColors.okTint, foreground: StockColors.ok),
-            ],
-          ),
+          ] else if (widget.canValidate && l.unitCost != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '${stockFcfa(l.unitCost!)} / ${l.unit} · total ${stockFcfa(l.totalCost ?? l.unitCost! * l.quantity)}',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: StockColors.tealDark),
+              ),
+            ),
         ],
       ),
+    );
+  }
+
+  Widget _lineRow(ReceptionLine l, DateTime? exp) {
+    return Row(
+      children: [
+        StockPhoto(fileId: l.photoFileId, fallback: l.categoryIcon, size: 52),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l.itemName, style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(
+                [
+                  l.noLot ? 'sans n° de lot' : 'lot ${l.lotNumber}',
+                  if (exp != null) 'exp. ${DateFormat('MM/yyyy').format(exp)}',
+                  '${l.locationType == 'frigo' ? '❄ ' : ''}${l.locationName}',
+                ].join(' · '),
+                style: const TextStyle(fontSize: 12, color: StockColors.muted),
+              ),
+              if (l.hasGap)
+                Text(
+                  'BL : ${stockQty(l.quantityDelivered!)} · compté : ${stockQty(l.quantity)} ${l.unit}',
+                  style: const TextStyle(fontSize: 12, color: StockColors.warn, fontWeight: FontWeight.w700),
+                ),
+            ],
+          ),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text('${stockQty(l.quantity)} ${l.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            l.hasGap
+                ? const StockTag('ÉCART', background: StockColors.warnTint, foreground: StockColors.warn)
+                : const StockTag('OK', background: StockColors.okTint, foreground: StockColors.ok),
+          ],
+        ),
+      ],
     );
   }
 

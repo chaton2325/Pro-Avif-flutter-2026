@@ -466,6 +466,8 @@ class ReceptionLine {
   final String? locationType;
   final double quantity; // quantité comptée (entre en stock)
   final double? quantityDelivered; // quantité du bon de livraison
+  final double? unitCost; // coût d'achat par unité en FCFA (saisi à la validation)
+  final double? totalCost; // quantité × coût unitaire, en FCFA
 
   ReceptionLine({
     required this.itemId,
@@ -481,6 +483,8 @@ class ReceptionLine {
     this.locationType,
     required this.quantity,
     this.quantityDelivered,
+    this.unitCost,
+    this.totalCost,
   });
 
   bool get hasGap => quantityDelivered != null && quantityDelivered != quantity;
@@ -500,6 +504,8 @@ class ReceptionLine {
     locationType: m['locationType'] as String?,
     quantity: _d(m['quantity']),
     quantityDelivered: _dn(m['quantityDelivered']),
+    unitCost: _dn(m['unitCost']),
+    totalCost: _dn(m['totalCost']),
   );
 
   Map<String, dynamic> toBody() => {
@@ -550,6 +556,7 @@ class StockReception {
   final double unitsCount;
   final int gapsCount;
   final List<String> locations;
+  final double? totalCost; // coût total en FCFA (réception validée)
 
   StockReception({
     required this.id,
@@ -572,6 +579,7 @@ class StockReception {
     this.unitsCount = 0,
     this.gapsCount = 0,
     this.locations = const [],
+    this.totalCost,
   });
 
   bool get pending => status == 'pending';
@@ -604,7 +612,19 @@ class StockReception {
     unitsCount: _d(m['unitsCount']),
     gapsCount: (m['gapsCount'] as num?)?.toInt() ?? 0,
     locations: (m['locations'] as List? ?? const []).map((e) => e.toString()).toList(),
+    totalCost: _dn(m['totalCost']),
   );
+}
+
+/// Montant en FCFA, avec des espaces pour les milliers : « 125 000 FCFA ».
+String stockFcfa(double v) {
+  final whole = v.round().abs().toString();
+  final b = StringBuffer();
+  for (var i = 0; i < whole.length; i++) {
+    if (i > 0 && (whole.length - i) % 3 == 0) b.write(' ');
+    b.write(whole[i]);
+  }
+  return '${v < 0 ? '-' : ''}$b FCFA';
 }
 
 /// Une entrée en stock (historique des entrées, maquette écran 07).

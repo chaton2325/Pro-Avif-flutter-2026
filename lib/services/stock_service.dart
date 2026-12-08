@@ -473,8 +473,18 @@ class StockService {
     );
   }
 
-  Future<StockReception> validateReception(String id, String? comment) async =>
-      StockReception.fromMap(Map<String, dynamic>.from(await _post('/receptions/$id/validate', {'comment': comment})));
+  /// Valider : un coût unitaire en FCFA par ligne (dans l'ordre des lignes) ; le stock entre aussitôt.
+  Future<StockReception> validateReception(String id, String? comment, List<double> unitCosts) async =>
+      StockReception.fromMap(
+        Map<String, dynamic>.from(
+          await _post('/receptions/$id/validate', {
+            'comment': comment,
+            'costs': [
+              for (var i = 0; i < unitCosts.length; i++) {'index': i, 'unitCost': unitCosts[i]},
+            ],
+          }),
+        ),
+      );
 
   Future<StockReception> refuseReception(String id, String reason) async =>
       StockReception.fromMap(Map<String, dynamic>.from(await _post('/receptions/$id/refuse', {'reason': reason})));
