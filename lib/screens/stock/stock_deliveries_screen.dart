@@ -7,8 +7,7 @@ import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_delivery_detail_screen.dart';
-import 'stock_delivery_form_screen.dart';
-import 'stock_request_screen.dart';
+import 'stock_lot_chooser.dart';
 import 'stock_settings_screen.dart' show showStockDriverSheet;
 
 /// Livraisons aux bâtiments (maquette écrans 09 et 24) : À EXPÉDIER (demandes, y compris celles
@@ -26,11 +25,14 @@ class StockDeliveriesScreen extends StatefulWidget {
   State<StockDeliveriesScreen> createState() => _StockDeliveriesScreenState();
 }
 
-class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with SingleTickerProviderStateMixin {
-  static const _tabsKeys = ['to_prevalidate', 'pending', 'in_transit', 'received', 'gaps', 'cancelled,refused'];
+class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with TickerProviderStateMixin {
+  static const _allKeys = ['pending', 'in_transit', 'received', 'gaps', 'cancelled,refused'];
   static const _page = 30;
   final _api = StockService.instance;
-  late final TabController _tabs = TabController(length: _tabsKeys.length, vsync: this);
+  late TabController _tabs = TabController(length: _tabsKeys.length, vsync: this);
+
+  /// Tout passe par la liste des besoins : ses lignes validées arrivent « À expédier ».
+  List<String> get _tabsKeys => _allKeys;
   final Map<String, List<StockDelivery>> _items = {};
   final Map<String, int> _totals = {};
   Map<String, int> _counts = {};
@@ -40,11 +42,6 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   bool get _canDeliver => widget.isAdmin || PermissionService.instance.can('stock.livrer');
   bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
   bool get _canShip => widget.isAdmin || PermissionService.instance.can('stock.expedier');
-
-  /// Valider (ou refuser) une demande de matériel : prévalider, ou valider les besoins.
-  bool get _canPrevalidate =>
-      widget.isAdmin || PermissionService.instance.canAny(['stock.prevalider', 'stock.besoins.valider']);
-  bool get _canRequest => _canDeliver || PermissionService.instance.can('stock.demander');
 
   /// Compte rattaché à des bâtiments : la liste ne montre que les leurs (filtre du service).
   bool get _mine =>
@@ -71,16 +68,23 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
 
   Future<void> _loadAll() async {
     try {
-      final res = await Future.wait(_tabsKeys.map((k) => _fetch(k)));
+      final res = await Future.wait(_allKeys.map((k) => _fetch(k)));
       if (!mounted) return;
+      final current = _tabsKeys.isEmpty ? null : _tabsKeys[_tabs.index.clamp(0, _tabsKeys.length - 1)];
       setState(() {
-        for (var i = 0; i < _tabsKeys.length; i++) {
+        for (var i = 0; i < _allKeys.length; i++) {
           final (total, counts, items) = res[i];
-          _items[_tabsKeys[i]] = items;
-          _totals[_tabsKeys[i]] = total;
+          _items[_allKeys[i]] = items;
+          _totals[_allKeys[i]] = total;
           _counts = counts;
         }
         _error = null;
+        // L'onglet « Anciennes demandes » apparaît / disparaît : on garde l'onglet affiché.
+        if (_tabs.length != _tabsKeys.length) {
+          final i = current == null ? 0 : _tabsKeys.indexOf(current);
+          _tabs.dispose();
+          _tabs = TabController(length: _tabsKeys.length, vsync: this, initialIndex: i < 0 ? 0 : i);
+        }
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -106,19 +110,6 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
     }
   }
 
-  Future<void> _new() async {
-    final created = await Navigator.push<List<StockDelivery>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StockDeliveryFormScreen(initialFarmId: widget.farmId, lockFarm: widget.farmId != null),
-      ),
-    );
-    if (created == null || created.isEmpty || !mounted) return;
-    stockSnack(context, stockRequestSentText(created), ok: true);
-    _tabs.animateTo(0);
-    _loadAll();
-  }
-
   Future<void> _open(StockDelivery d) async {
     final changed = await Navigator.push<bool>(
       context,
@@ -128,22 +119,18 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           canReceive: _canReceive,
           canReturn: _canDeliver,
           canShip: _canShip,
-          canPrevalidate: _canPrevalidate,
         ),
       ),
     );
     if (changed == true && mounted) _loadAll();
   }
 
-  /// Regroupe (dans l'ordre d'apparition) : par liste des besoins si [byNeed] (À expédier), sinon
-  /// par demande de matériel (DM-…) ; un matériel seul reste seul.
+  /// Regroupe (dans l'ordre d'apparition) par liste des besoins si [byNeed] (À expédier).
   List<({String? needNumber, List<StockDelivery> items})> _group(List<StockDelivery> items, {bool byNeed = false}) {
     final out = <({String? needNumber, List<StockDelivery> items})>[];
     final index = <String, int>{};
     for (final d in items) {
-      final key = byNeed && d.needNumber != null
-          ? 'n:${d.needNumber}'
-          : (d.requestId != null ? 'r:${d.requestId}' : null);
+      final key = byNeed && d.needNumber != null ? 'n:${d.needNumber}' : null;
       if (key == null) {
         out.add((needNumber: null, items: [d]));
       } else if (index.containsKey(key)) {
@@ -156,51 +143,10 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
     return out;
   }
 
-  Future<void> _openRequest(StockDelivery first) async {
-    final changed = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StockRequestScreen(
-          requestId: first.requestId!,
-          requestNumber: first.requestNumber,
-          canPrevalidate: _canPrevalidate,
-          canShip: _canShip,
-          canReceive: _canReceive,
-          open: (d) => Navigator.push<bool>(
-            context,
-            MaterialPageRoute(
-              builder: (_) => StockDeliveryDetailScreen(
-                deliveryId: d.id,
-                canReceive: _canReceive,
-                canReturn: _canDeliver,
-                canShip: _canShip,
-                canPrevalidate: _canPrevalidate,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    if (changed == true && mounted) _loadAll();
-  }
-
-  /// Une carte par groupe : liste des besoins, demande de plusieurs matériels, ou matériel seul.
+  /// Une carte par groupe : liste des besoins, ou livraison seule.
   Widget _groupCard(({String? needNumber, List<StockDelivery> items}) g, String key) {
     if (g.needNumber != null) return _needCard(g.needNumber!, g.items);
     final first = g.items.first;
-    if (first.requestId != null && (g.items.length > 1 || (key == 'to_prevalidate' && _canPrevalidate))) {
-      return stockRequestCard(
-        g.items,
-        onTap: () => _openRequest(first),
-        action: key == 'to_prevalidate' && _canPrevalidate
-            ? 'Ouvrir pour valider ou refuser ›'
-            : key == 'pending' && _canShip
-            ? 'Ouvrir pour expédier ›'
-            : key == 'in_transit' && _canReceive
-            ? 'Ouvrir pour réceptionner ›'
-            : null,
-      );
-    }
     return stockDeliveryCard(first, onTap: () => _open(first));
   }
 
@@ -220,7 +166,6 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
                 canReceive: _canReceive,
                 canReturn: _canDeliver,
                 canShip: _canShip,
-                canPrevalidate: _canPrevalidate,
               ),
             ),
           ),
@@ -343,7 +288,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              !_mine ? 'Livraisons' : 'Mes demandes de matériel',
+              !_mine ? 'Livraisons' : 'Mes livraisons',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             Text(
@@ -366,24 +311,19 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: [
-            Tab(text: tab('À prévalider', 'to_prevalidate')),
-            Tab(text: tab('À expédier', 'pending')),
-            Tab(text: tab('En route', 'in_transit')),
-            Tab(text: tab('Reçues', 'received')),
-            Tab(text: tab('Écarts', 'gaps')),
-            Tab(text: 'Annulées / refusées'),
+            for (final k in _tabsKeys)
+              Tab(
+                text: switch (k) {
+                  'pending' => tab('À expédier', k),
+                  'in_transit' => tab('En route', k),
+                  'received' => tab('Reçues', k),
+                  'gaps' => tab('Écarts', k),
+                  _ => 'Annulées / refusées',
+                },
+              ),
           ],
         ),
       ),
-      floatingActionButton: _canRequest
-          ? FloatingActionButton.extended(
-              backgroundColor: StockColors.teal,
-              foregroundColor: Colors.white,
-              onPressed: _new,
-              icon: const Icon(Icons.local_shipping_outlined),
-              label: Text(widget.farmId == null ? 'Demander une livraison' : 'Demander du matériel'),
-            )
-          : null,
       body: _error != null
           ? Center(
               child: Column(
@@ -404,7 +344,6 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   Widget _list(String key) {
     final items = _items[key] ?? [];
     final empty = switch (key) {
-      'to_prevalidate' => 'Aucune demande à prévalider.',
       'pending' => 'Aucune demande prévalidée à expédier.',
       'cancelled,refused' => 'Aucune demande annulée ou refusée.',
       'in_transit' => 'Aucune livraison en route.',
@@ -417,14 +356,6 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
         children: [
-          if (key == 'to_prevalidate' && _canPrevalidate && items.isNotEmpty)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 10),
-              child: Text(
-                'Touchez une demande pour la valider : pour chaque matériel, tout, moins, ou refuser.',
-                style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
-              ),
-            ),
           if (key == 'pending' && _canShip && items.isNotEmpty)
             const Padding(
               padding: EdgeInsets.only(bottom: 10),
@@ -525,7 +456,6 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
                         if (lot != null) lot,
                         if (d.shipped) '${d.fromFridge ? '❄ ' : ''}${d.fromLocationName}',
                         if (d.needNumber != null) 'besoins ${d.needNumber}',
-                        if (d.requestNumber != null) 'demande ${d.requestNumber}',
                         if (d.createdAt != null) DateFormat('dd/MM').format(d.createdAt!),
                         if (d.driverName != null) '🚚 ${d.driverName}',
                       ].join(' · '),

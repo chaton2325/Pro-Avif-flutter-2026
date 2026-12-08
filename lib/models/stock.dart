@@ -822,8 +822,6 @@ class StockDelivery {
   /// received | cancelled (annulée avant expédition) | refused (refusée à la prévalidation)
   final String status;
   final String? needNumber; // liste des besoins d'où vient la demande
-  final String? requestId; // demande de matériel (DM-…) qui regroupe plusieurs matériels
-  final String? requestNumber;
   final String? prevalidatedBy;
   final DateTime? prevalidatedAt;
   final String? prevalidationSource; // request (prévalidée) | needs (liste des besoins validée)
@@ -866,8 +864,6 @@ class StockDelivery {
     this.note,
     required this.status,
     this.needNumber,
-    this.requestId,
-    this.requestNumber,
     this.prevalidatedBy,
     this.prevalidatedAt,
     this.prevalidationSource,
@@ -926,8 +922,6 @@ class StockDelivery {
       note: m['note'] as String?,
       status: m['status'] as String? ?? 'in_transit',
       needNumber: m['needNumber'] as String?,
-      requestId: m['requestId'] as String?,
-      requestNumber: m['requestNumber'] as String?,
       prevalidatedBy: m['prevalidatedBy'] as String?,
       prevalidatedAt: stockDate(m['prevalidatedAt']),
       prevalidationSource: m['prevalidationSource'] as String?,

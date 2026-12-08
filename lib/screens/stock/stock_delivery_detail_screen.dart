@@ -5,7 +5,7 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
-import 'stock_delivery_form_screen.dart' show StockLotChooser;
+import 'stock_lot_chooser.dart';
 import 'stock_settings_screen.dart' show showStockDriverSheet;
 
 /// Détail d'une livraison. À PRÉVALIDER : la personne chargée de prévalider (stock.prevalider)
@@ -21,7 +21,6 @@ class StockDeliveryDetailScreen extends StatefulWidget {
   final bool canReceive;
   final bool canReturn;
   final bool canShip;
-  final bool canPrevalidate;
 
   const StockDeliveryDetailScreen({
     super.key,
@@ -29,7 +28,6 @@ class StockDeliveryDetailScreen extends StatefulWidget {
     this.canReceive = false,
     this.canReturn = false,
     this.canShip = false,
-    this.canPrevalidate = false,
   });
 
   @override
@@ -200,64 +198,6 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
     }
   }
 
-  Future<void> _prevalidate() async {
-    final d = _d!;
-    final ok = await stockConfirm(
-      context,
-      title: 'Prévalider la demande ${d.number} ?',
-      lines: [
-        'Êtes-vous sûr de vouloir prévalider ${stockQty(d.requestedQuantity)} ${d.unit} de ${d.itemName} '
-            'pour ${d.farmName} ?',
-        'Demandé par ${d.createdBy}. La quantité est prévalidée telle quelle : elle ne pourra plus être modifiée.',
-        'La demande passe « À EXPÉDIER ». Rien ne sort du stock avant la validation de l\'expédition.',
-      ],
-      confirm: 'Oui, prévalider',
-    );
-    if (!ok || !mounted) return;
-    try {
-      final updated = await runBlocking(context, () => _api.prevalidateDelivery(widget.deliveryId));
-      if (!mounted) return;
-      _changed = true;
-      setState(() => _d = updated);
-      stockSnack(context, 'Demande ${updated.number} prévalidée : à expédier', ok: true);
-    } catch (e) {
-      if (mounted) stockSnack(context, e.toString());
-    }
-  }
-
-  Future<void> _refuse() async {
-    final d = _d!;
-    final reason = await showStockTextDialog(
-      context,
-      title: 'Refuser la demande ${d.number}',
-      label: 'Motif (obligatoire)',
-      confirm: 'Continuer',
-    );
-    if (reason == null || reason.trim().isEmpty || !mounted) return;
-    final ok = await stockConfirm(
-      context,
-      title: 'Refuser cette demande ?',
-      lines: [
-        'Êtes-vous sûr de vouloir refuser la demande de ${stockQty(d.requestedQuantity)} ${d.unit} '
-            'de ${d.itemName} pour ${d.farmName} ?',
-        'Motif : ${reason.trim()}',
-        'Rien ne sort du stock. Le refus est définitif.',
-      ],
-      confirm: 'Oui, refuser',
-      danger: true,
-    );
-    if (!ok || !mounted) return;
-    try {
-      final updated = await runBlocking(context, () => _api.refuseDelivery(widget.deliveryId, reason: reason.trim()));
-      if (!mounted) return;
-      _changed = true;
-      setState(() => _d = updated);
-      stockSnack(context, 'Demande ${updated.number} refusée', ok: true);
-    } catch (e) {
-      if (mounted) stockSnack(context, e.toString());
-    }
-  }
-
   Future<void> _cancel() async {
     final d = _d!;
     final reason = await showStockTextDialog(
@@ -331,7 +271,6 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
                 children: [
                   _summary(d),
                   const SizedBox(height: 14),
-                  if (d.toPrevalidate) _prevalidateBlock(d),
                   if (d.pending) _pendingBlock(d),
                   if (d.cancelled) _cancelledBlock(d),
                   if (d.inTransit && widget.canReceive)
@@ -547,85 +486,6 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
       ],
     ),
   );
-
-  /// À prévalider : accepter telle quelle ou refuser (stock.prevalider).
-  Widget _prevalidateBlock(StockDelivery d) => _box(
-    color: const Color(0xFFF3ECFB),
-    border: const Color(0xFFD9C6F0),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'À prévalider',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF6A3FA0)),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Demandé par ${d.createdBy}'
-          '${d.createdAt == null ? '' : ' le ${DateFormat("dd/MM/yyyy 'à' HH:mm").format(d.createdAt!)}'}'
-          '${d.note == null ? '' : '\n« ${d.note} »'}',
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.35),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          widget.canPrevalidate
-              ? 'Prévalidez la quantité demandée telle quelle, ou refusez avec un motif. Rien ne sort du stock.'
-              : 'En attente de prévalidation. Rien n\'est encore sorti du stock.',
-          style: const TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
-        ),
-        if (widget.canPrevalidate && d.available != null) ...[const SizedBox(height: 10), _availableBox(d)],
-        if (widget.canPrevalidate) ...[
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF6A3FA0),
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            onPressed: (d.available ?? double.infinity) < d.requestedQuantity ? null : _prevalidate,
-            icon: const Icon(Icons.verified_outlined),
-            label: Text('Prévalider (${stockQty(d.requestedQuantity)} ${d.unit})'),
-          ),
-          const SizedBox(height: 6),
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFF9B1C1C)),
-            onPressed: _refuse,
-            icon: const Icon(Icons.block_rounded, size: 18),
-            label: const Text('Refuser la demande'),
-          ),
-        ],
-      ],
-    ),
-  );
-
-  /// Disponible en stock pour prévalider : la demande a pu être faite à 0, mais on ne valide
-  /// que ce qui est réellement disponible.
-  Widget _availableBox(StockDelivery d) {
-    final av = d.available!;
-    final ok = av >= d.requestedQuantity;
-    final color = ok ? StockColors.ok : const Color(0xFF9B1C1C);
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: ok ? StockColors.okTint : const Color(0xFFFBE9E9),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(ok ? Icons.inventory_2_outlined : Icons.error_outline_rounded, size: 20, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '${d.stockDetail == null ? '' : '${d.stockDetail!.detail(d.unit)}\n'}'
-              '${ok ? 'Il en faut ${stockQty(d.requestedQuantity)} : vous pouvez prévalider.' : 'Stock insuffisant : ${stockQty(av < 0 ? 0 : av)} ${d.unit} disponible(s) pour ${stockQty(d.requestedQuantity)} demandé(s). Impossible de prévalider tant que le stock n\'est pas là : attendez une réception, ou refusez la demande.'}',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color, height: 1.35),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _cancelledBlock(StockDelivery d) {
     final fmt = DateFormat("dd/MM/yyyy 'à' HH:mm");

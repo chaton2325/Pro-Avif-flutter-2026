@@ -7,7 +7,6 @@ import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_buildings_stock_screen.dart';
 import 'stock_usage_history_screen.dart';
-import 'stock_delivery_form_screen.dart';
 import 'stock_item_form_screen.dart';
 import 'stock_location_form_screen.dart';
 import 'stock_settings_screen.dart';
@@ -15,6 +14,7 @@ import 'stock_stores_screen.dart';
 import 'stock_catalog_screen.dart';
 import 'stock_deliveries_screen.dart';
 import 'stock_material_screen.dart';
+import 'stock_need_edit_screen.dart';
 import 'stock_needs_screen.dart';
 import 'stock_tracking_screen.dart';
 import 'stock_journal_screen.dart';
@@ -57,9 +57,7 @@ const _spaces = [
     'stock.receptionner',
     'stock.valider_reception',
   ], 'M2'),
-  _StockSpace('Livraisons', 'Demandes, prévalidation, expédition, réception', Icons.local_shipping_outlined, [
-    'stock.demander',
-    'stock.prevalider',
+  _StockSpace('Livraisons', 'À expédier, en route, réception', Icons.local_shipping_outlined, [
     'stock.besoins.valider',
     'stock.livrer',
     'stock.expedier',
@@ -106,14 +104,12 @@ const _tabs = [
 
 /// Liste des permissions du module (pour savoir si un compte doit voir l'entrée « Stock »).
 const stockPermissionKeys = [
-  'stock.demander',
   'stock.voir',
   'stock.batiments',
   'stock.parametrer',
   'stock.receptionner',
   'stock.valider_reception',
   'stock.deplacer',
-  'stock.prevalider',
   'stock.livrer',
   'stock.expedier',
   'stock.recevoir',
@@ -188,11 +184,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     String parts(List<(int, String)> p) => p.where((e) => e.$1 > 0).map((e) => '${e.$1} ${e.$2}').join(' · ');
     final List<(int, String)> p = switch (s.module) {
       'M2' => [(n('receptions_to_validate'), 'à valider')],
-      'M4' => [
-        (n('deliveries_to_prevalidate'), 'à prévalider'),
-        (n('deliveries_to_ship'), 'à expédier'),
-        (n('deliveries_in_transit'), 'en route'),
-      ],
+      'M4' => [(n('deliveries_to_ship'), 'à expédier'), (n('deliveries_in_transit'), 'en route')],
       'M5' => [(n('transfers_in_transit'), 'en route')],
       'M6' => [(n('lots_to_check'), 'lot(s) à vérifier')],
       'M7' => [(n('needs_to_validate'), 'à valider'), (n('needs_drafts'), 'brouillon(s)')],
@@ -494,8 +486,9 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
 
   bool get _canSetup => widget.isAdmin || _perms.can('stock.parametrer');
 
-  /// Demander du matériel (ravitaillement d'un bâtiment) : stock.demander, ou stock.livrer.
-  bool get _canRequest => widget.isAdmin || _perms.canAny(['stock.demander', 'stock.livrer']);
+  /// Faire la liste des besoins (ce qu'il faut aux bâtiments) : stock.besoins. Elle est ensuite
+  /// validée (stock.besoins.valider), puis expédiée (stock.expedier).
+  bool get _canRequest => widget.isAdmin || _perms.can('stock.besoins');
 
   /// Bâtiments auxquels le compte est rattaché (quel que soit son rôle) : il ne demande et ne
   /// voit que pour ceux-là. null = tous (super admin, ou compte rattaché à aucun bâtiment).
@@ -510,33 +503,22 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   /// Compte qui ne fait que DEMANDER (ni livrer, ni expédier, ni recevoir) : les Livraisons ne
   /// montrent que les demandes de son bâtiment.
   String? get _requestsOnlyFarmId {
-    if (widget.isAdmin || _perms.canAny(['stock.prevalider', 'stock.livrer', 'stock.expedier', 'stock.recevoir'])) {
+    if (widget.isAdmin ||
+        _perms.canAny(['stock.besoins.valider', 'stock.livrer', 'stock.expedier', 'stock.recevoir'])) {
       return null;
     }
     return _ownFarmId;
   }
 
+  /// Nouvelle liste des besoins.
   Future<void> _request() async {
-    final farmId = _ownFarmId;
-    final created = await Navigator.push<List<StockDelivery>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StockDeliveryFormScreen(initialFarmId: farmId, lockFarm: farmId != null),
-      ),
-    );
-    if (created == null || created.isEmpty || !mounted) return;
-    stockSnack(context, stockRequestSentText(created), ok: true);
-    _load();
+    final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const StockNeedEditScreen()));
+    if (changed == true && mounted) _load();
   }
 
+  /// Les listes des besoins (brouillons, envoyées, validées).
   Future<void> _myRequests() async {
-    final farmId = _ownFarmId;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StockDeliveriesScreen(isAdmin: widget.isAdmin, farmId: farmId),
-      ),
-    );
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => StockNeedsScreen(isAdmin: widget.isAdmin)));
     _load();
   }
 
@@ -569,8 +551,8 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
           const SizedBox(height: 4),
           Text(
             mine
-                ? 'Demandez ce qu\'il faut à votre bâtiment : le magasin l\'expédie.'
-                : 'Demandez du matériel pour un bâtiment : le magasin l\'expédie.',
+                ? 'Faites la liste de ce qu\'il faut à votre bâtiment : elle est validée, puis expédiée.'
+                : 'Faites la liste des besoins des bâtiments : elle est validée, puis expédiée.',
             style: const TextStyle(fontSize: 12.5, color: StockColors.muted),
           ),
           const SizedBox(height: 10),
@@ -585,7 +567,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                   ),
                   onPressed: _request,
                   icon: const Icon(Icons.add_rounded),
-                  label: const Text('Demander du matériel', style: TextStyle(fontWeight: FontWeight.w800)),
+                  label: const Text('Liste des besoins', style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ),
               const SizedBox(width: 8),
@@ -597,7 +579,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: _myRequests,
-                child: Text(mine ? 'Mes demandes' : 'Suivi'),
+                child: Text(mine ? 'Mes besoins' : 'Suivi'),
               ),
             ],
           ),

@@ -145,44 +145,6 @@ class StockService {
   Future<StockDelivery> delivery(String id) async =>
       StockDelivery.fromMap(Map<String, dynamic>.from(await _get('/deliveries/$id')));
 
-  /// Demande de livraison vers un bâtiment : elle attend l'expéditeur, le stock ne bouge pas.
-  Future<StockDelivery> createDelivery({
-    required String farmId,
-    required String itemId,
-    required double quantity,
-    String? note,
-  }) async => StockDelivery.fromMap(
-    Map<String, dynamic>.from(
-      await _post('/deliveries', {'farmId': farmId, 'itemId': itemId, 'quantity': quantity, 'note': note}),
-    ),
-  );
-
-  /// Plusieurs articles d'un coup pour un bâtiment : une livraison « à expédier » par article.
-  Future<List<StockDelivery>> createDeliveries({
-    required String farmId,
-    required List<({String itemId, double quantity})> lines,
-    String? note,
-  }) async => [
-    for (final m
-        in await _post('/deliveries/batch', {
-              'farmId': farmId,
-              'note': note,
-              'lines': [
-                for (final l in lines) {'itemId': l.itemId, 'quantity': l.quantity},
-              ],
-            })
-            as List)
-      StockDelivery.fromMap(Map<String, dynamic>.from(m)),
-  ];
-
-  /// Prévalidation : la demande est acceptée telle quelle et devient « à expédier ».
-  Future<StockDelivery> prevalidateDelivery(String id) async =>
-      StockDelivery.fromMap(Map<String, dynamic>.from(await _post('/deliveries/$id/prevalidate', {})));
-
-  /// Refus à la prévalidation (motif obligatoire).
-  Future<StockDelivery> refuseDelivery(String id, {required String reason}) async =>
-      StockDelivery.fromMap(Map<String, dynamic>.from(await _post('/deliveries/$id/refuse', {'reason': reason})));
-
   /// Validation de l'expédition : lot et chauffeur ; la quantité prévalidée (jamais modifiée)
   /// sort du stock à ce moment et la livraison part en route.
   Future<StockDelivery> shipDelivery(String id, {required String lotId, String? driverId}) async =>
@@ -427,25 +389,6 @@ class StockService {
   }
 
   Future<StockNeed> need(String id) async => StockNeed.fromMap(Map<String, dynamic>.from(await _get('/needs/$id')));
-
-  /// Stock à jour de chaque article (physique, à vérifier, réservé, disponible).
-  /// Valider une demande de matériel (DM-…) en une fois : par matériel, la quantité accordée
-  /// (0 = refusé). comment : obligatoire s'il y a un refus.
-  Future<List<StockDelivery>> decideRequest(
-    String requestId,
-    List<({String deliveryId, double quantity})> decisions, {
-    String? comment,
-  }) async {
-    final res = Map<String, dynamic>.from(
-      await _post('/deliveries/requests/$requestId/decide', {
-        'decisions': [
-          for (final d in decisions) {'deliveryId': d.deliveryId, 'quantity': d.quantity},
-        ],
-        'comment': comment,
-      }),
-    );
-    return _list(res['items']).map(StockDelivery.fromMap).toList();
-  }
 
   Future<Map<String, StockAvailability>> needsAvailability() async {
     final m = Map<String, dynamic>.from(await _get('/needs/availability'));
