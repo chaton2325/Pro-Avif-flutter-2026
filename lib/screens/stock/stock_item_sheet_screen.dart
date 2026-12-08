@@ -357,7 +357,8 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
                                 ),
                               ),
                               Text(
-                                '${stockQty(s.quantity)} ${item.unit}',
+                                '${stockQty(s.total)} ${item.unit}'
+                                '${s.inUse > 0 ? ' (dont ${stockQty(s.inUse)} en utilisation)' : ''}',
                                 style: const TextStyle(fontWeight: FontWeight.w800),
                               ),
                             ],

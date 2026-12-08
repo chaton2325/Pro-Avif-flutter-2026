@@ -512,11 +512,12 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
                     Text(i.itemName, style: const TextStyle(fontWeight: FontWeight.w800)),
                     if (!i.noLot)
                       Text('Lot ${i.lotNumber}', style: const TextStyle(fontSize: 12, color: StockColors.muted)),
+                    if (i.inUse > 0) stockInUseText(i.quantity, i.inUse, i.unit),
                   ],
                 ),
               ),
               Text(
-                '${stockQty(i.quantity)} ${i.unit}',
+                '${stockQty(i.total)} ${i.unit}',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: StockColors.tealDark),
               ),
               if (stockCanUse(isAdmin: widget.isAdmin)) ...[
@@ -573,7 +574,7 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
             ),
           ),
           Text(
-            '${plus ? '+' : '−'}${stockQty(e.delta.abs())}',
+            e.delta == 0 ? '⏳' : '${plus ? '+' : '−'}${stockQty(e.delta.abs())}',
             style: TextStyle(fontWeight: FontWeight.w800, color: plus ? StockColors.ok : StockColors.warn),
           ),
         ],

@@ -988,7 +988,13 @@ class StockSiteItem {
     this.categoryIcon = '📦',
     required this.lotNumber,
     required this.quantity,
+    this.inUse = 0,
   });
+
+  /// quantity = EN STOCK (non ouvert) ; inUse = EN UTILISATION (ouvert, ex. un savon entamé).
+  final double inUse;
+
+  double get total => quantity + inUse;
 
   bool get noLot => lotNumber == 'SANS-LOT';
 
@@ -1002,6 +1008,7 @@ class StockSiteItem {
     categoryIcon: m['categoryIcon'] as String? ?? '📦',
     lotNumber: m['lotNumber'] as String? ?? 'SANS-LOT',
     quantity: _d(m['quantity']),
+    inUse: _d(m['inUse']),
   );
 }
 
@@ -1043,6 +1050,8 @@ class StockSiteEntry {
     'transfert_entree' => 'Transfert reçu',
     'retour_magasin' => 'Retour au magasin',
     'utilisation' => 'Utilisé',
+    'mise_en_utilisation' => 'Mis en utilisation',
+    'termine' => 'Terminé',
     _ => type,
   };
 

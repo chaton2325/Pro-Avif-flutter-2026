@@ -249,6 +249,26 @@ class StockService {
     'note': note,
   });
 
+  /// Mettre en utilisation : des unités EN STOCK passent EN UTILISATION (ex. on ouvre un savon).
+  Future<void> openOnSite(
+    String farmId, {
+    required String itemId,
+    required String lotNumber,
+    required double quantity,
+    String? note,
+  }) async =>
+      _post('/sites/$farmId/open', {'itemId': itemId, 'lotNumber': lotNumber, 'quantity': quantity, 'note': note});
+
+  /// Terminé : des unités EN UTILISATION sont finies et sortent du bâtiment.
+  Future<void> finishOnSite(
+    String farmId, {
+    required String itemId,
+    required String lotNumber,
+    required double quantity,
+    String? note,
+  }) async =>
+      _post('/sites/$farmId/finish', {'itemId': itemId, 'lotNumber': lotNumber, 'quantity': quantity, 'note': note});
+
   Future<List<StockSiteItem>> siteItems(String farmId) async =>
       _list(Map<String, dynamic>.from(await _get('/sites/$farmId'))['items']).map(StockSiteItem.fromMap).toList();
 

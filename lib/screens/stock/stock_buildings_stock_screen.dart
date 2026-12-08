@@ -20,13 +20,15 @@ class StockBuildingsStockScreen extends StatefulWidget {
 /// Un matériel dans un bâtiment, tous lots additionnés.
 class _Row {
   final StockSiteItem first;
-  double quantity = 0;
+  double quantity = 0; // total dans le bâtiment (en stock + en utilisation)
+  double inUse = 0;
   final List<StockSiteItem> lots = [];
 
   _Row(this.first);
 
   void add(StockSiteItem s) {
-    quantity += s.quantity;
+    quantity += s.total;
+    inUse += s.inUse;
     lots.add(s);
   }
 
@@ -34,7 +36,7 @@ class _Row {
   String? get lotsText {
     final real = lots.where((l) => !l.noLot).toList();
     if (real.isEmpty) return null;
-    return real.map((l) => 'Lot ${l.lotNumber} : ${stockQty(l.quantity)}').join(' · ');
+    return real.map((l) => 'Lot ${l.lotNumber} : ${stockQty(l.total)}').join(' · ');
   }
 }
 
@@ -264,6 +266,7 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                 ),
                 if (lots != null) Text(lots, style: const TextStyle(fontSize: 11.5, color: StockColors.muted)),
+                if (r.inUse > 0) stockInUseText(r.quantity - r.inUse, r.inUse, s.unit),
               ],
             ),
           ),
