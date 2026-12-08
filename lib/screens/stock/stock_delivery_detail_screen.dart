@@ -573,6 +573,7 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
               : 'En attente de prévalidation. Rien n\'est encore sorti du stock.',
           style: const TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
         ),
+        if (widget.canPrevalidate && d.available != null) ...[const SizedBox(height: 10), _availableBox(d)],
         if (widget.canPrevalidate) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -581,7 +582,7 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            onPressed: _prevalidate,
+            onPressed: (d.available ?? double.infinity) < d.requestedQuantity ? null : _prevalidate,
             icon: const Icon(Icons.verified_outlined),
             label: Text('Prévalider (${stockQty(d.requestedQuantity)} ${d.unit})'),
           ),
@@ -596,6 +597,38 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
       ],
     ),
   );
+
+  /// Disponible en stock pour prévalider : la demande a pu être faite à 0, mais on ne valide
+  /// que ce qui est réellement disponible.
+  Widget _availableBox(StockDelivery d) {
+    final av = d.available!;
+    final ok = av >= d.requestedQuantity;
+    final color = ok ? StockColors.ok : const Color(0xFF9B1C1C);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: ok ? StockColors.okTint : const Color(0xFFFBE9E9),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(ok ? Icons.inventory_2_outlined : Icons.error_outline_rounded, size: 20, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              ok
+                  ? 'Disponible en stock : ${stockQty(av)} ${d.unit} (il en faut ${stockQty(d.requestedQuantity)})'
+                  : 'Stock insuffisant : ${stockQty(av < 0 ? 0 : av)} ${d.unit} disponible(s) pour '
+                        '${stockQty(d.requestedQuantity)} demandé(s). Impossible de prévalider tant que le '
+                        "stock n'est pas là : attendez une réception, ou refusez la demande.",
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _cancelledBlock(StockDelivery d) {
     final fmt = DateFormat("dd/MM/yyyy 'à' HH:mm");

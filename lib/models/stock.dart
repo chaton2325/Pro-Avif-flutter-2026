@@ -839,6 +839,7 @@ class StockDelivery {
   final double gap;
   final double returnedQuantity;
   final List<StockDeliveryReturn> returns;
+  final double? available; // à prévalider : disponible en stock pour cet article
 
   StockDelivery({
     required this.id,
@@ -879,6 +880,7 @@ class StockDelivery {
     this.gap = 0,
     this.returnedQuantity = 0,
     this.returns = const [],
+    this.available,
   }) : requestedQuantity = requestedQuantity ?? quantity;
 
   bool get inTransit => status == 'in_transit';
@@ -935,6 +937,7 @@ class StockDelivery {
       returns: [
         for (final x in (m['returns'] as List? ?? [])) StockDeliveryReturn.fromMap(Map<String, dynamic>.from(x)),
       ],
+      available: _dn(m['available']),
     );
   }
 }
@@ -1251,6 +1254,7 @@ class StockNeed {
   final int refusedCount;
   final List<StockNeedLine> preview; // premiers produits (carte de la liste)
   final List<String> farms; // bâtiments concernés
+  final Map<String, double> available; // envoyée : disponible par article (itemId)
 
   StockNeed({
     required this.id,
@@ -1272,6 +1276,7 @@ class StockNeed {
     this.refusedCount = 0,
     this.preview = const [],
     this.farms = const [],
+    this.available = const {},
   });
 
   bool get draft => status == 'draft';
@@ -1306,6 +1311,7 @@ class StockNeed {
       farms: m['farms'] == null
           ? ({for (final l in lines) l.farmName}.whereType<String>().toList()..sort())
           : [for (final f in m['farms'] as List) f.toString()],
+      available: {for (final e in Map<String, dynamic>.from(m['available'] as Map? ?? {}).entries) e.key: _d(e.value)},
     );
   }
 }

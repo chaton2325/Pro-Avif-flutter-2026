@@ -378,7 +378,7 @@ class _Decision {
   final TextEditingController note = TextEditingController();
   bool showNote = false;
 
-  _Decision(StockNeedLine l) : qty = TextEditingController(text: stockQty(l.quantity));
+  _Decision(double initial) : qty = TextEditingController(text: stockQty(initial));
 
   double? get value {
     final t = qty.text.trim().replaceAll(' ', '').replaceAll(',', '.');
@@ -424,8 +424,14 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
       if (!mounted) return;
       setState(() {
         _n = n;
+        // Quantité proposée : la demande, dans la limite de ce qui est disponible en stock
+        // (réparti dans l'ordre des lignes pour un même article).
+        final left = Map<String, double>.from(n.available);
         for (final l in n.lines) {
-          _dec.putIfAbsent(l.id, () => _Decision(l));
+          final av = left[l.itemId];
+          final q = av == null ? l.quantity : (av <= 0 ? 0.0 : (av < l.quantity ? av : l.quantity));
+          if (av != null) left[l.itemId] = av - q;
+          _dec.putIfAbsent(l.id, () => _Decision(q));
         }
         _error = null;
       });
@@ -436,12 +442,34 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
 
   bool get _editing => widget.canValidate && (_n?.sent ?? false);
 
-  /// Remet toutes les quantités à la quantité demandée (tout accorder).
+  /// Tout accorder : la quantité demandée, dans la limite du stock disponible.
   void _grantAll() => setState(() {
+    final left = Map<String, double>.from(_n!.available);
     for (final l in _n!.lines) {
-      _dec[l.id]!.qty.text = stockQty(l.quantity);
+      final av = left[l.itemId];
+      final q = av == null ? l.quantity : (av <= 0 ? 0.0 : (av < l.quantity ? av : l.quantity));
+      if (av != null) left[l.itemId] = av - q;
+      _dec[l.id]!.qty.text = stockQty(q);
     }
   });
+
+  /// Disponible en stock pour l'article de cette ligne (null : inconnu).
+  double? _avail(StockNeedLine l) => _n?.available[l.itemId];
+
+  /// Total accordé pour cet article, toutes lignes de la liste confondues.
+  double _grantedForItem(String itemId) {
+    var t = 0.0;
+    for (final x in _n!.lines.where((x) => x.itemId == itemId)) {
+      t += _dec[x.id]!.value ?? 0;
+    }
+    return t;
+  }
+
+  /// On ne valide que ce qui est en stock : accordé (pour l'article) > disponible.
+  bool _short(StockNeedLine l) {
+    final av = _avail(l);
+    return av != null && _grantedForItem(l.itemId) > av + 1e-9;
+  }
 
   Future<void> _validate() async {
     final n = _n!;
@@ -455,6 +483,14 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
         stockSnack(
           context,
           '${l.itemName} : quantité accordée entre 0 et ${stockQty(l.quantity)} ${l.unit} (0 = refusé)',
+        );
+        return;
+      }
+      if (_short(l)) {
+        final av = _avail(l)!;
+        stockSnack(
+          context,
+          '${l.itemName} : seulement ${stockQty(av < 0 ? 0 : av)} ${l.unit} en stock. Réduisez ou refusez.',
         );
         return;
       }
@@ -753,8 +789,9 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
               ),
               const SizedBox(height: 2),
               const Text(
-                'Chaque quantité demandée est déjà reprise. Gardez-la pour accorder, baissez-la pour réduire, '
-                'mettez 0 pour refuser. Puis validez toute la liste en une fois, en bas.',
+                'La quantité proposée est celle demandée, dans la limite du stock disponible : on ne valide '
+                'que ce qui est en stock. Baissez pour réduire, mettez 0 pour refuser, puis validez toute la '
+                'liste en une fois, en bas.',
                 style: TextStyle(fontSize: 12.5, color: StockColors.tealDark, height: 1.35),
               ),
             ],
@@ -769,7 +806,7 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
     final granted = ds.where((d) => d == 'granted').length;
     final reduced = ds.where((d) => d == 'reduced').length;
     final refused = ds.where((d) => d == 'refused').length;
-    final invalid = ds.where((d) => d == null).length;
+    final invalid = ds.where((d) => d == null).length + n.lines.where(_short).length;
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -864,6 +901,8 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
       'refused' => ('✕ REFUSÉ', const Color(0xFF9B1C1C)),
       _ => ('À CORRIGER', const Color(0xFF9B1C1C)),
     };
+    final short = _short(l);
+    final (tagLabel, tagColor) = short ? ('STOCK INSUFFISANT', const Color(0xFF9B1C1C)) : (label, color);
     Widget round(IconData icon, VoidCallback? onTap) => Material(
       color: onTap == null ? const Color(0xFFF0F2EF) : StockColors.tealTint,
       shape: const CircleBorder(),
@@ -886,10 +925,10 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
             ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: tagColor.withValues(alpha: .1), borderRadius: BorderRadius.circular(8)),
               child: Text(
-                label,
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: color),
+                tagLabel,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: tagColor),
               ),
             ),
           ],
@@ -943,6 +982,12 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
           Text(
             'Entre 0 et ${stockQty(l.quantity)} ${l.unit} (pas plus que la demande).',
             style: const TextStyle(fontSize: 12, color: Color(0xFF9B1C1C)),
+          )
+        else if (short)
+          Text(
+            'Pas assez en stock : réduisez (au plus ${stockQty(((_avail(l) ?? 0) < 0 ? 0 : _avail(l)!) - (_grantedForItem(l.itemId) - v))} ${l.unit} '
+            'pour cette ligne) ou refusez.',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF9B1C1C), fontWeight: FontWeight.w700),
           ),
       ],
     );
@@ -1004,6 +1049,17 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
                       'Demandé : ${stockQty(l.quantity)} ${l.unit}',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: StockColors.tealDark),
                     ),
+                    if (_editing && _avail(l) != null)
+                      Text(
+                        _avail(l)! <= 0
+                            ? 'En stock : 0 ${l.unit} disponible'
+                            : 'En stock : ${stockQty(_avail(l)!)} ${l.unit} disponible(s)',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: _avail(l)! >= l.quantity ? StockColors.ok : const Color(0xFF9B1C1C),
+                        ),
+                      ),
                     Text(
                       [
                         l.farmName != null ? '🏠 ${l.farmName}' : 'pour le magasin',
