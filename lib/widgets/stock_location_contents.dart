@@ -14,7 +14,7 @@ class StockLocationContents extends StatefulWidget {
   final String emptyText;
 
   /// Nom du lieu et droit de déplacer (stock.deplacer) : si [canMove], chaque lot propose
-  /// « Déplacer ce lot » (bouton ⇄ ou appui long).
+  /// « Déplacer » (bouton sur la ligne du lot, ou appui long).
   final String locationName;
   final bool canMove;
 
@@ -108,6 +108,25 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
               '${items.length} article${items.length > 1 ? 's' : ''} · $lots lot${lots > 1 ? 's' : ''}',
               style: const TextStyle(fontSize: 12.5, color: StockColors.muted, fontWeight: FontWeight.w600),
             ),
+            if (widget.canMove)
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: StockColors.tealTint, borderRadius: BorderRadius.circular(10)),
+                child: const Row(
+                  children: [
+                    Icon(Icons.drive_file_move_outline, size: 20, color: StockColors.tealDark),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Pour ranger un lot ailleurs (un autre magasin ou un frigo), touchez « Déplacer » '
+                        'sur sa ligne, puis choisissez où il va et combien.',
+                        style: TextStyle(fontSize: 12.5, color: StockColors.tealDark, height: 1.35),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 10),
             for (final i in items) _itemCard(i),
           ],
@@ -196,7 +215,7 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
     return InkWell(
       onLongPress: widget.canMove ? () => _move(l, i) : null,
       child: Container(
-        padding: EdgeInsets.fromLTRB(12, 8, widget.canMove ? 0 : 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
         decoration: BoxDecoration(
           color: l.toCheck ? StockColors.warnTint : const Color(0xFFF7F9FA),
           border: const Border(top: BorderSide(color: StockColors.border)),
@@ -229,13 +248,22 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
               ),
             ),
             Text('${stockQty(l.quantity)} $unit', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-            if (widget.canMove)
-              IconButton(
-                tooltip: 'Déplacer ce lot',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.swap_horiz_rounded, color: StockColors.teal),
+            if (widget.canMove) ...[
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: StockColors.tealDark,
+                  side: const BorderSide(color: StockColors.teal),
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
                 onPressed: () => _move(l, i),
+                icon: const Icon(Icons.drive_file_move_outline, size: 18),
+                label: const Text('Déplacer', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
               ),
+              const SizedBox(width: 8),
+            ],
           ],
         ),
       ),

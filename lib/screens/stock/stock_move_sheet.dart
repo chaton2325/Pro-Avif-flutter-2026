@@ -108,9 +108,9 @@ class _MoveSheetState extends State<_MoveSheet> {
     final q = double.tryParse(_qty.text.trim().replaceAll(',', '.'));
     String? err;
     if (_toId == null) {
-      err = 'Choisissez la destination';
+      err = 'Choisissez où va ce lot';
     } else if (q == null || q <= 0) {
-      err = 'Quantité invalide';
+      err = 'Indiquez combien vous en déplacez';
     } else if (q > widget.available) {
       err = 'Au plus ${stockQty(widget.available)} ${widget.unit} dans ce lieu';
     }
@@ -118,13 +118,25 @@ class _MoveSheetState extends State<_MoveSheet> {
       setState(() => _error = err);
       return;
     }
+    final to = (_places ?? []).where((p) => p.id == _toId).map((p) => p.name).firstOrNull ?? '?';
+    final ok = await stockConfirm(
+      context,
+      title: 'Déplacer ce lot ?',
+      lines: [
+        'Êtes-vous sûr de vouloir déplacer ${stockQty(q!)} ${widget.unit} de ${widget.itemName} (lot ${widget.lotNumber}) :',
+        'De : ${widget.fromLocationName}',
+        'Vers : $to',
+      ],
+      confirm: 'Oui, déplacer',
+    );
+    if (!ok || !mounted) return;
     try {
       await runBlocking(
         context,
         () => StockService.instance.moveLot(
           lotId: widget.lotId,
           toLocationId: _toId!,
-          quantity: q!,
+          quantity: q,
           note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         ),
       );
@@ -146,6 +158,10 @@ class _MoveSheetState extends State<_MoveSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text('Déplacer un lot', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const Text(
+              'Ranger tout ou partie de ce lot dans un autre lieu.',
+              style: TextStyle(fontSize: 12.5, color: StockColors.muted),
+            ),
             Text('${widget.itemName} · lot ${widget.lotNumber}', style: const TextStyle(color: StockColors.muted)),
             const SizedBox(height: 14),
             Container(
@@ -157,7 +173,7 @@ class _MoveSheetState extends State<_MoveSheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Depuis ${widget.fromLocationName}',
+                      'Il est actuellement dans : ${widget.fromLocationName}',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -168,7 +184,9 @@ class _MoveSheetState extends State<_MoveSheet> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            const Text('Où voulez-vous le mettre ?', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
             if (places == null && _error == null)
               const Center(child: CircularProgressIndicator(color: StockColors.teal))
             else
@@ -176,7 +194,7 @@ class _MoveSheetState extends State<_MoveSheet> {
                 initialValue: _toId,
                 isExpanded: true,
                 decoration: stockInput(
-                  'Vers',
+                  'Nouveau lieu',
                   helper: widget.requiresFridge
                       ? 'Seuls les frigos sont proposés pour un vaccin.'
                       : 'Seuls les magasins sont proposés (les frigos sont réservés aux vaccins).',
@@ -197,14 +215,20 @@ class _MoveSheetState extends State<_MoveSheet> {
                 ],
                 onChanged: (v) => setState(() => _toId = v),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            const Text('Combien en déplacez-vous ?', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
             TextField(
               controller: _qty,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: stockInput('Quantité à déplacer', suffix: widget.unit),
+              decoration: stockInput(
+                'Quantité à déplacer',
+                suffix: widget.unit,
+                helper: 'Au plus ${stockQty(widget.available)} ${widget.unit} (tout le lot).',
+              ),
             ),
             const SizedBox(height: 12),
-            TextField(controller: _note, decoration: stockInput('Motif (facultatif)')),
+            TextField(controller: _note, decoration: stockInput('Pourquoi ? (facultatif)')),
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
@@ -235,8 +259,8 @@ class _MoveSheetState extends State<_MoveSheet> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: (places ?? []).isEmpty ? null : _submit,
-              icon: const Icon(Icons.swap_horiz_rounded),
-              label: const Text('Valider le déplacement'),
+              icon: const Icon(Icons.drive_file_move_outline),
+              label: const Text('Déplacer le lot', style: TextStyle(fontWeight: FontWeight.w800)),
             ),
           ],
         ),
