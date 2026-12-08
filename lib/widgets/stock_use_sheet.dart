@@ -347,8 +347,14 @@ class _UseSheetState extends State<_UseSheet> {
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (_) => setState(() => _error = null),
                     style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: StockColors.tealDark),
-                    decoration: stockInput('', suffix: i.unit).copyWith(labelText: '', isDense: true),
+                    decoration: stockInput('').copyWith(labelText: '', isDense: true),
                   ),
+                ),
+                // L'unité à côté du champ, pas dedans : elle cachait le chiffre saisi.
+                const SizedBox(width: 8),
+                Text(
+                  i.unit,
+                  style: const TextStyle(fontWeight: FontWeight.w700, color: StockColors.muted),
                 ),
                 const SizedBox(width: 12),
                 _round(Icons.add_rounded, v < _max ? () => _set(v + 1) : null),

@@ -497,8 +497,13 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() {}),
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-                  decoration: stockInput('', suffix: d.unit).copyWith(labelText: '', isDense: true),
+                  decoration: stockInput('').copyWith(labelText: '', isDense: true),
                 ),
+              ),
+              // L'unité à côté du champ, pas dedans : elle cachait le chiffre saisi.
+              Text(
+                d.unit,
+                style: const TextStyle(fontWeight: FontWeight.w700, color: StockColors.muted),
               ),
               _round(Icons.add_rounded, v < d.requestedQuantity ? () => _setQty(d, v + 1) : null),
               ChoiceChip(

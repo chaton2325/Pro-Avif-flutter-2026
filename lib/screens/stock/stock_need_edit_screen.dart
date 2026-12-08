@@ -881,7 +881,7 @@ class _ManySheetState extends State<_ManySheet> {
                         child: TextField(
                           controller: _qty[i.id],
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: stockInput('Quantité', suffix: i.unit).copyWith(isDense: true),
+                          decoration: stockInput('Quantité (${i.unit})').copyWith(isDense: true),
                         ),
                       ),
                     ],

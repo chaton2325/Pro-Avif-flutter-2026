@@ -272,8 +272,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               onChanged: (_) => setState(() {}),
               decoration: stockInput(
-                'Quantité',
-                suffix: i.unit,
+                'Quantité (${i.unit})',
               ).copyWith(isDense: true, errorText: l.qty.text.trim().isEmpty ? null : l.problem),
             ),
           ),
