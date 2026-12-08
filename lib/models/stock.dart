@@ -992,7 +992,15 @@ class StockSiteItem {
     required this.lotNumber,
     required this.quantity,
     this.inUse = 0,
+    this.consumable = true,
   });
+
+  /// Non consommable (pulvérisateur, abreuvoir…) : il ne s'utilise pas, il part par un transfert
+  /// ou un retour ; pas de bouton « Utiliser » (sauf pour solder un « en utilisation »).
+  final bool consumable;
+
+  /// On peut déclarer une utilisation sur ce matériel.
+  bool get usable => consumable || inUse > 0;
 
   /// quantity = EN STOCK (non ouvert) ; inUse = EN UTILISATION (ouvert, ex. un savon entamé).
   final double inUse;
@@ -1012,6 +1020,7 @@ class StockSiteItem {
     lotNumber: m['lotNumber'] as String? ?? 'SANS-LOT',
     quantity: _d(m['quantity']),
     inUse: _d(m['inUse']),
+    consumable: m['consumable'] != false,
   );
 }
 

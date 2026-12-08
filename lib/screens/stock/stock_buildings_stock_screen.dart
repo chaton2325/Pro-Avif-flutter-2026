@@ -301,7 +301,7 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
             '${stockQty(r.quantity)} ${s.unit}',
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: StockColors.tealDark),
           ),
-          if (stockCanUse()) ...[
+          if (stockCanUse() && r.lots.any((l) => l.usable)) ...[
             const SizedBox(width: 8),
             OutlinedButton(
               style: OutlinedButton.styleFrom(

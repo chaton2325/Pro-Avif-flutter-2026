@@ -39,7 +39,8 @@ Widget stockInUseText(double sealed, double inUse, String unit) => Text.rich(
 );
 
 /// Plusieurs lots du même matériel dans un bâtiment : on choisit d'abord le lot.
-Future<bool> showStockUseForLots(BuildContext context, List<StockSiteItem> lots) async {
+Future<bool> showStockUseForLots(BuildContext context, List<StockSiteItem> all) async {
+  final lots = all.where((l) => l.usable).toList();
   if (lots.isEmpty) return false;
   if (lots.length == 1) return showStockUseSheet(context, lots.first);
   final lot = await showModalBottomSheet<StockSiteItem>(
@@ -373,14 +374,24 @@ class _UseSheetState extends State<_UseSheet> {
               ),
             ],
             const SizedBox(height: 8),
-            _action(
-              act: _Act.open,
-              icon: Icons.play_arrow_rounded,
-              label: 'Mettre en utilisation ($n)',
-              help: 'On l\'ouvre et on s\'en sert petit à petit (ex. un savon). Il reste compté ici.',
-              enabled: i.quantity > 0 && v > 0 && v <= i.quantity,
-              primary: true,
-            ),
+            if (!i.consumable)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 4),
+                child: Text(
+                  '${i.itemName} est non consommable : il ne s\'utilise pas. Il part par un transfert ou un '
+                  'retour au magasin. Vous pouvez seulement terminer ce qui était en utilisation.',
+                  style: const TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
+                ),
+              ),
+            if (i.consumable)
+              _action(
+                act: _Act.open,
+                icon: Icons.play_arrow_rounded,
+                label: 'Mettre en utilisation ($n)',
+                help: 'On l\'ouvre et on s\'en sert petit à petit (ex. un savon). Il reste compté ici.',
+                enabled: i.quantity > 0 && v > 0 && v <= i.quantity,
+                primary: true,
+              ),
             _action(
               act: _Act.finish,
               icon: Icons.check_circle_outline_rounded,
@@ -388,20 +399,22 @@ class _UseSheetState extends State<_UseSheet> {
               help: 'Ce qui était en utilisation est fini : il sort du bâtiment.',
               enabled: i.inUse > 0 && v > 0 && v <= i.inUse,
             ),
-            _action(
-              act: _Act.use,
-              icon: Icons.bolt_rounded,
-              label: 'Utiliser directement ($n)',
-              help: 'Consommé d\'un coup (une dose, un sachet) : sort tout de suite.',
-              enabled: i.quantity > 0 && v > 0 && v <= i.quantity,
-            ),
-            _action(
-              act: _Act.all,
-              icon: Icons.done_all_rounded,
-              label: 'Tout est utilisé (${stockQty(i.total)} ${i.unit})',
-              help: 'Tout ce lot, en stock et en utilisation, sort du bâtiment.',
-              enabled: i.total > 0,
-            ),
+            if (i.consumable)
+              _action(
+                act: _Act.use,
+                icon: Icons.bolt_rounded,
+                label: 'Utiliser directement ($n)',
+                help: 'Consommé d\'un coup (une dose, un sachet) : sort tout de suite.',
+                enabled: i.quantity > 0 && v > 0 && v <= i.quantity,
+              ),
+            if (i.consumable)
+              _action(
+                act: _Act.all,
+                icon: Icons.done_all_rounded,
+                label: 'Tout est utilisé (${stockQty(i.total)} ${i.unit})',
+                help: 'Tout ce lot, en stock et en utilisation, sort du bâtiment.',
+                enabled: i.total > 0,
+              ),
           ],
         ),
       ),

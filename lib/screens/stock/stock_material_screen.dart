@@ -532,7 +532,7 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
                 '${stockQty(i.total)} ${i.unit}',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: StockColors.tealDark),
               ),
-              if (stockCanUse(isAdmin: widget.isAdmin)) ...[
+              if (stockCanUse(isAdmin: widget.isAdmin) && i.usable) ...[
                 const SizedBox(width: 8),
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
