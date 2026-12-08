@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/stock.dart';
+import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/stock_widgets.dart';
@@ -31,6 +32,19 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
   Timer? _debounce;
   _Period _period = _Period.month;
   DateTimeRange? _range;
+  String? _farmId; // filtre bâtiment (admin)
+  List<StockSite>? _farms;
+
+  /// L'admin choisit le bâtiment (quand l'écran n'est pas déjà celui d'un bâtiment).
+  bool get _canPickFarm => widget.farmId == null && PermissionService.instance.isAdmin;
+
+  String? get _fid => widget.farmId ?? _farmId;
+
+  String get _farmTitle =>
+      widget.farmName ??
+      (_farmId == null
+          ? 'Tous les bâtiments'
+          : (_farms ?? const <StockSite>[]).where((f) => f.farmId == _farmId).firstOrNull?.farmName ?? '…');
   StockUsage? _data;
   final List<StockSiteEntry> _entries = [];
   bool _loadingMore = false;
@@ -39,6 +53,14 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    if (_canPickFarm) {
+      _api
+          .sites()
+          .then((f) {
+            if (mounted) setState(() => _farms = f);
+          })
+          .catchError((_) {});
+    }
     _load();
   }
 
@@ -65,7 +87,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
     final (from, to) = _bounds;
     try {
       final d = await _api.siteUsage(
-        farmId: widget.farmId,
+        farmId: _fid,
         dateFrom: from,
         dateTo: to,
         search: _search.text.trim(),
@@ -90,7 +112,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
     setState(() => _loadingMore = true);
     try {
       final d = await _api.siteUsage(
-        farmId: widget.farmId,
+        farmId: _fid,
         dateFrom: from,
         dateTo: to,
         search: _search.text.trim(),
@@ -154,7 +176,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Déjà utilisé', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            Text(widget.farmName ?? 'Tous les bâtiments', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+            Text(_farmTitle, style: const TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         ),
       ),
@@ -215,6 +237,30 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
         const SizedBox(height: 6),
         Text(_periodText, style: const TextStyle(fontSize: 12.5, color: StockColors.muted)),
         const SizedBox(height: 10),
+        if (_canPickFarm) ...[
+          DropdownButtonFormField<String?>(
+            initialValue: _farmId,
+            isExpanded: true,
+            decoration: stockInput('Bâtiment').copyWith(prefixIcon: const Icon(Icons.home_work_outlined)),
+            items: [
+              const DropdownMenuItem<String?>(value: null, child: Text('Tous les bâtiments')),
+              for (final f in _farms ?? const <StockSite>[])
+                DropdownMenuItem<String?>(
+                  value: f.farmId,
+                  child: Text(f.farmName, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (v) {
+              if (v == _farmId) return;
+              setState(() {
+                _farmId = v;
+                _data = null;
+              });
+              _load();
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
         stockSearchField(_search, 'Rechercher un matériel ou un bâtiment', _onSearch),
         const SizedBox(height: 14),
         if (d == null)
@@ -283,7 +329,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
               Text(t.itemName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
               Text(
                 [
-                  if (widget.farmId == null) '🏠 ${t.farmName}',
+                  if (_fid == null) '🏠 ${t.farmName}',
                   if (t.opened > 0) '${stockQty(t.opened)} mis en utilisation',
                 ].join(' · '),
                 style: const TextStyle(fontSize: 12, color: StockColors.muted),
@@ -358,7 +404,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
                       [
                         if (at != null) hour.format(at),
                         e.by,
-                        if (widget.farmId == null) e.farmName,
+                        if (_fid == null) e.farmName,
                         if (e.lotNumber != 'SANS-LOT') 'lot ${e.lotNumber}',
                         if (e.note != null && !opened) e.note!,
                       ].join(' · '),
