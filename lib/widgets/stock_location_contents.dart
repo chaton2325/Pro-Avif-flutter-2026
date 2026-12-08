@@ -33,6 +33,21 @@ class StockLocationContents extends StatefulWidget {
 class _StockLocationContentsState extends State<StockLocationContents> with AutomaticKeepAliveClientMixin {
   List<StockContentItem>? _items;
   String? _error;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Lots à afficher pour un article selon la recherche : tous si le nom de l'article
+  /// correspond, sinon seulement les lots dont le n° correspond (vide = article masqué).
+  List<StockContentLot> _shownLots(StockContentItem i) {
+    final q = stockFold(_search.text.trim());
+    if (q.isEmpty || stockFold(i.itemName).contains(q)) return i.lots;
+    return i.lots.where((l) => stockFold(l.lotNumber).contains(q)).toList();
+  }
 
   @override
   bool get wantKeepAlive => true; // pas de rechargement à chaque changement d'onglet
@@ -104,6 +119,8 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
               ),
             )
           else ...[
+            stockSearchField(_search, 'Rechercher un produit ou un n° de lot', () => setState(() {})),
+            const SizedBox(height: 10),
             Text(
               '${items.length} article${items.length > 1 ? 's' : ''} · $lots lot${lots > 1 ? 's' : ''}',
               style: const TextStyle(fontSize: 12.5, color: StockColors.muted, fontWeight: FontWeight.w600),
@@ -128,14 +145,24 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
                 ),
               ),
             const SizedBox(height: 10),
-            for (final i in items) _itemCard(i),
+            for (final i in items)
+              if (_shownLots(i).isNotEmpty) _itemCard(i, _shownLots(i)),
+            if (_search.text.trim().isNotEmpty && items.every((i) => _shownLots(i).isEmpty))
+              Padding(
+                padding: const EdgeInsets.only(top: 30),
+                child: Text(
+                  'Aucun produit ni lot ne correspond à « ${_search.text.trim()} ».',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: StockColors.muted),
+                ),
+              ),
           ],
         ],
       ),
     );
   }
 
-  Widget _itemCard(StockContentItem i) => Container(
+  Widget _itemCard(StockContentItem i, List<StockContentLot> shown) => Container(
     margin: const EdgeInsets.only(bottom: 10),
     decoration: BoxDecoration(
       color: Colors.white,
@@ -178,7 +205,7 @@ class _StockLocationContentsState extends State<StockLocationContents> with Auto
             ],
           ),
         ),
-        for (final l in i.lots) _lotRow(l, i),
+        for (final l in shown) _lotRow(l, i),
       ],
     ),
   );
