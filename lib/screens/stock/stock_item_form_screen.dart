@@ -181,12 +181,36 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
       'photoFileId': _photoId,
       'note': _note.text.trim(),
     };
+    final unitName = _units.where((u) => u.id == _unitId).firstOrNull?.name ?? '';
+    final ok = await stockConfirm(
+      context,
+      title: _i == null ? 'Créer cet article ?' : 'Enregistrer les modifications ?',
+      lines: [
+        '${_name.text.trim()} · ${_category?.name ?? ''} · compté en $unitName',
+        ...stockItemParamLines(
+          perishable: _perishable,
+          consumable: _consumable,
+          sensitive: _sensitive,
+          threshold: threshold!,
+          unit: unitName,
+          doses: doses,
+        ),
+      ],
+      confirm: _i == null ? 'Oui, créer' : 'Oui, enregistrer',
+    );
+    if (!ok || !mounted) return;
     try {
       await runBlocking(context, () => StockService.instance.saveItem(id: _i?.id, body: body));
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  /// Supprime l'article (après confirmation) ; renvoie « deleted » à l'écran appelant.
+  Future<void> _delete() async {
+    final deleted = await confirmAndDeleteStockItem(context, _i!);
+    if (deleted && mounted) Navigator.pop(context, 'deleted');
   }
 
   @override
@@ -312,7 +336,12 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
               ],
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
+          const Text(
+            "PARAMÈTRES DE L'ARTICLE",
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .6, color: StockColors.muted),
+          ),
+          const SizedBox(height: 8),
           StockSwitch(
             title: 'Périssable',
             subtitle: _inStock && !_perishable
@@ -353,8 +382,75 @@ class _StockItemFormScreenState extends State<StockItemFormScreen> {
             onPressed: _save,
             child: Text(_i == null ? 'Créer l\'article' : 'Enregistrer'),
           ),
+          if (_i != null) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: const Color(0xFF9B1C1C)),
+              onPressed: _delete,
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text("Supprimer l'article"),
+            ),
+          ],
         ],
       ),
     );
+  }
+}
+
+/// Les paramètres d'un article, en phrases (confirmation de création, fiche de stock).
+List<String> stockItemParamLines({
+  required bool perishable,
+  required bool consumable,
+  required bool sensitive,
+  required double threshold,
+  required String unit,
+  int? doses,
+}) => [
+  perishable
+      ? 'Périssable : date de péremption obligatoire à la réception'
+      : 'Non périssable : pas de date de péremption',
+  consumable
+      ? 'Consommable : utilisé et épuisé'
+      : 'Non consommable : suivi dans les bâtiments, peut revenir au magasin',
+  sensitive ? 'Sensible : proposé dans la liste des besoins sous le seuil' : 'Non sensible',
+  threshold > 0 ? "Seuil d'alerte : ${stockQty(threshold)} $unit" : "Pas de seuil d'alerte",
+  if (doses != null) '$doses doses par $unit',
+];
+
+/// Confirme puis supprime un article. Vrai s'il a été supprimé.
+Future<bool> confirmAndDeleteStockItem(BuildContext context, StockItem item) async {
+  if (item.stock > 0) {
+    stockSnack(
+      context,
+      "« ${item.name} » est encore en stock (${stockQty(item.stock)} ${item.unit}) : "
+      "sortez ou déplacez d'abord ses lots.",
+    );
+    return false;
+  }
+  final ok = await stockConfirm(
+    context,
+    title: 'Supprimer « ${item.name} » ?',
+    lines: [
+      "Êtes-vous sûr de vouloir supprimer l'article « ${item.name} » ?",
+      'Il ne sera plus proposé nulle part (réceptions, demandes, besoins).',
+      "S'il a déjà servi, son historique (mouvements, livraisons) est gardé.",
+    ],
+    confirm: 'Oui, supprimer',
+    danger: true,
+  );
+  if (!ok || !context.mounted) return false;
+  try {
+    final kept = await runBlocking(context, () => StockService.instance.deleteItem(item.id));
+    if (context.mounted) {
+      stockSnack(
+        context,
+        kept ? 'Article « ${item.name} » supprimé (historique gardé)' : 'Article « ${item.name} » supprimé',
+        ok: true,
+      );
+    }
+    return true;
+  } catch (e) {
+    if (context.mounted) stockSnack(context, e.toString());
+    return false;
   }
 }

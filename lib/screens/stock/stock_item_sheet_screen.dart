@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/stock.dart';
+import '../../services/permission_service.dart';
 import '../../services/stock_export_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
+import 'stock_item_form_screen.dart';
 import 'stock_move_sheet.dart';
 
 /// Fiche de stock d'un article (maquette écran 12) : photo, stock total, seuil, les lots lieu
@@ -15,8 +17,15 @@ class StockItemSheetScreen extends StatefulWidget {
   final String itemId;
   final bool canMove;
   final bool canExport;
+  final bool isAdmin;
 
-  const StockItemSheetScreen({super.key, required this.itemId, this.canMove = false, this.canExport = false});
+  const StockItemSheetScreen({
+    super.key,
+    required this.itemId,
+    this.canMove = false,
+    this.canExport = false,
+    this.isAdmin = false,
+  });
 
   @override
   State<StockItemSheetScreen> createState() => _StockItemSheetScreenState();
@@ -213,6 +222,44 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
     _load();
   }
 
+  /// Paramétrage de l'article : réservé à stock.parametrer (ou à l'administrateur).
+  bool get _canSetup => widget.isAdmin || PermissionService.instance.can('stock.parametrer');
+
+  Future<void> _edit(StockItem item) async {
+    try {
+      final (cats, units) = await runBlocking(
+        context,
+        () async => (await _api.categories(), await _api.units(includeInactive: true)),
+      );
+      if (!mounted) return;
+      final saved = await Navigator.push<Object>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StockItemFormScreen(
+            item: item,
+            categories: cats.where((c) => c.isActive || c.id == item.categoryId).toList(),
+            units: units,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      if (saved == 'deleted') {
+        Navigator.pop(context, true);
+      } else if (saved == true) {
+        _changed = true;
+        stockSnack(context, 'Article modifié', ok: true);
+        _load();
+      }
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  Future<void> _delete(StockItem item) async {
+    final deleted = await confirmAndDeleteStockItem(context, item);
+    if (deleted && mounted) Navigator.pop(context, true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -239,6 +286,30 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
             ],
           ),
           actions: [
+            if (_canSetup && item != null)
+              PopupMenuButton<String>(
+                tooltip: "Paramètres de l'article",
+                icon: const Icon(Icons.more_vert_rounded),
+                onSelected: (v) => v == 'edit' ? _edit(item) : _delete(item),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.tune_rounded),
+                      title: Text('Modifier les paramètres'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline_rounded, color: Color(0xFF9B1C1C)),
+                      title: Text("Supprimer l'article", style: TextStyle(color: Color(0xFF9B1C1C))),
+                    ),
+                  ),
+                ],
+              ),
             IconButton(
               tooltip: 'Filtrer la période',
               icon: Icon(Icons.date_range_rounded, color: _from != null || _to != null ? StockColors.teal : null),
@@ -395,6 +466,39 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              item.perishable
+                  ? const StockTag('PÉRISSABLE', background: StockColors.warnTint, foreground: StockColors.warn)
+                  : const StockTag('NON PÉRISSABLE', background: Color(0xFFF0F2EF), foreground: StockColors.muted),
+              item.consumable
+                  ? const StockTag('CONSOMMABLE')
+                  : const StockTag('NON CONSOMMABLE', background: Color(0xFFF3ECFB), foreground: Color(0xFF6A3FA0)),
+              if (item.sensitive)
+                const StockTag('SENSIBLE', background: Color(0xFFFBE9E9), foreground: Color(0xFF9B1C1C)),
+              if (item.requiresFridge) const StockTag('❄ FRIGO'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final line in [
+            'Catégorie : ${item.categoryName ?? '?'} · unité : ${item.unit}',
+            ...stockItemParamLines(
+              perishable: item.perishable,
+              consumable: item.consumable,
+              sensitive: item.sensitive,
+              threshold: item.minThreshold,
+              unit: item.unit,
+              doses: item.dosesPerUnit,
+            ),
+            if (item.note != null && item.note!.isNotEmpty) 'Remarque : ${item.note}',
+          ])
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('• $line', style: const TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35)),
+            ),
           if (places.isNotEmpty) ...[
             const SizedBox(height: 12),
             Wrap(

@@ -162,14 +162,16 @@ class _StockSettingsScreenState extends State<StockSettingsScreen> with SingleTi
   }
 
   Future<void> _openItem([StockItem? i]) async {
-    final saved = await Navigator.push<bool>(
+    final saved = await Navigator.push<Object>(
       context,
       MaterialPageRoute(
         builder: (_) =>
             StockItemFormScreen(item: i, categories: _activeCategories, units: _units, initialCategoryId: _catFilter),
       ),
     );
-    if (saved == true && mounted) {
+    if (saved == 'deleted' && mounted) {
+      _load(); // message déjà affiché par la suppression
+    } else if (saved == true && mounted) {
       stockSnack(context, i == null ? 'Article créé' : 'Article modifié', ok: true);
       _load();
     }

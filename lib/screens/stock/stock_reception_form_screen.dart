@@ -394,7 +394,7 @@ class _LineSheetState extends State<_LineSheet> {
         categoryIcon: item.categoryIcon ?? '📦',
         perishable: item.perishable,
         lotNumber: _lot.text.trim().isEmpty ? null : _lot.text.trim().toUpperCase(),
-        expiryDate: _expiry == null ? null : DateFormat('yyyy-MM-dd').format(_expiry!),
+        expiryDate: _expiry == null || !item.perishable ? null : DateFormat('yyyy-MM-dd').format(_expiry!),
         locationId: loc.id,
         locationName: loc.name,
         locationType: loc.type,
@@ -486,34 +486,30 @@ class _LineSheetState extends State<_LineSheet> {
                     hint: 'ex. NDV-24117',
                   ),
                 ),
-                const SizedBox(height: 12),
-                Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: StockColors.border),
-                    ),
-                    leading: const Icon(Icons.event_rounded, color: StockColors.teal),
-                    title: Text(
-                      _expiry == null
-                          ? (item.perishable ? 'Date de péremption' : 'Date de péremption (facultatif)')
-                          : 'Périme le ${DateFormat('dd/MM/yyyy').format(_expiry!)}',
-                      style: TextStyle(
-                        fontWeight: _expiry == null ? FontWeight.w500 : FontWeight.w700,
-                        color: _expiry == null ? StockColors.muted : StockColors.ink,
+                if (item.perishable) ...[
+                  const SizedBox(height: 12),
+                  Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: StockColors.border),
                       ),
+                      leading: const Icon(Icons.event_rounded, color: StockColors.teal),
+                      title: Text(
+                        _expiry == null
+                            ? 'Date de péremption'
+                            : 'Périme le ${DateFormat('dd/MM/yyyy').format(_expiry!)}',
+                        style: TextStyle(
+                          fontWeight: _expiry == null ? FontWeight.w500 : FontWeight.w700,
+                          color: _expiry == null ? StockColors.muted : StockColors.ink,
+                        ),
+                      ),
+                      onTap: _pickExpiry,
                     ),
-                    trailing: _expiry != null && !item.perishable
-                        ? IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => setState(() => _expiry = null),
-                          )
-                        : null,
-                    onTap: _pickExpiry,
                   ),
-                ),
+                ],
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: places.any((p) => p.id == _locationId) ? _locationId : null,

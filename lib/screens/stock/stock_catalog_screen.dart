@@ -139,6 +139,7 @@ class _StockCatalogScreenState extends State<StockCatalogScreen> with SingleTick
           itemId: i.id,
           canMove: _canMove,
           canExport: widget.isAdmin || PermissionService.instance.can('stock.suivi'),
+          isAdmin: widget.isAdmin,
         ),
       ),
     );

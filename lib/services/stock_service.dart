@@ -398,6 +398,11 @@ class StockService {
     Map<String, dynamic>.from(id == null ? await _post('/items', body) : await _put('/items/$id', body)),
   );
 
+  /// Supprime un article (refusé s'il est en stock ou dans une opération en cours). Vrai si
+  /// l'article a un historique : il disparaît des listes mais reste dans l'historique.
+  Future<bool> deleteItem(String id) async =>
+      (Map<String, dynamic>.from(await _delete('/items/$id'))['keptForHistory'] as bool?) ?? false;
+
   Future<void> setItemActive(String id, bool active) => _patch('/items/$id/active', {'active': '$active'});
 
   // --- Chaîne du froid (M6) ------------------------------------------------------------
