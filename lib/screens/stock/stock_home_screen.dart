@@ -55,8 +55,9 @@ const _spaces = [
     'stock.receptionner',
     'stock.valider_reception',
   ], 'M2'),
-  _StockSpace('Livraisons', 'Demandes, expédition, réception au bâtiment', Icons.local_shipping_outlined, [
+  _StockSpace('Livraisons', 'Demandes, prévalidation, expédition, réception', Icons.local_shipping_outlined, [
     'stock.demander',
+    'stock.prevalider',
     'stock.livrer',
     'stock.expedier',
     'stock.recevoir',
@@ -106,6 +107,7 @@ const stockPermissionKeys = [
   'stock.receptionner',
   'stock.valider_reception',
   'stock.deplacer',
+  'stock.prevalider',
   'stock.livrer',
   'stock.expedier',
   'stock.recevoir',
@@ -177,7 +179,11 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     String parts(List<(int, String)> p) => p.where((e) => e.$1 > 0).map((e) => '${e.$1} ${e.$2}').join(' · ');
     final List<(int, String)> p = switch (s.module) {
       'M2' => [(n('receptions_to_validate'), 'à valider')],
-      'M4' => [(n('deliveries_to_ship'), 'à expédier'), (n('deliveries_in_transit'), 'en route')],
+      'M4' => [
+        (n('deliveries_to_prevalidate'), 'à prévalider'),
+        (n('deliveries_to_ship'), 'à expédier'),
+        (n('deliveries_in_transit'), 'en route'),
+      ],
       'M5' => [(n('transfers_in_transit'), 'en route')],
       'M6' => [(n('lots_to_check'), 'lot(s) à vérifier')],
       'M7' => [(n('needs_to_validate'), 'à valider'), (n('needs_drafts'), 'brouillon(s)')],
@@ -494,7 +500,9 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   /// Compte qui ne fait que DEMANDER (ni livrer, ni expédier, ni recevoir) : les Livraisons ne
   /// montrent que les demandes de son bâtiment.
   String? get _requestsOnlyFarmId {
-    if (widget.isAdmin || _perms.canAny(['stock.livrer', 'stock.expedier', 'stock.recevoir'])) return null;
+    if (widget.isAdmin || _perms.canAny(['stock.prevalider', 'stock.livrer', 'stock.expedier', 'stock.recevoir'])) {
+      return null;
+    }
     return _ownFarmId;
   }
 

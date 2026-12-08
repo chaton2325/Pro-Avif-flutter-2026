@@ -10,8 +10,9 @@ import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 
 /// Demande de livraison vers un bâtiment : bâtiment, un ou PLUSIEURS articles avec leur quantité,
-/// remarque. Rien ne sort encore du stock : chaque article devient une livraison « À EXPÉDIER »
-/// (l'expéditeur choisit le lot et le chauffeur). Renvoie (pop) les livraisons créées.
+/// remarque. Rien ne sort encore du stock : chaque article devient une demande « À PRÉVALIDER »
+/// (puis prévalidée → l'expéditeur choisit le lot et le chauffeur et valide l'expédition).
+/// Renvoie (pop) les livraisons créées.
 class StockDeliveryFormScreen extends StatefulWidget {
   final String? initialFarmId; // bâtiment déjà choisi (ex. celui du compte)
   final bool lockFarm; // le compte ne demande que pour son bâtiment
@@ -115,7 +116,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
         for (final l in _lines) '• ${stockQty(l.quantity!)} ${l.item.unit} de ${l.item.name}',
         for (final l in short)
           'Attention : il n\'y a que ${stockQty(l.item.stock)} ${l.item.unit} de ${l.item.name} en stock.',
-        'Rien ne sort du stock maintenant : l\'expéditeur choisira les lots et le chauffeur.',
+        'La demande doit d\'abord être prévalidée. Rien ne sort du stock avant la validation de l\'expédition.',
       ],
       confirm: 'Oui, demander',
     );
@@ -204,8 +205,9 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
                 TextField(controller: _note, maxLines: 2, decoration: stockInput('Remarque (facultatif)')),
                 const SizedBox(height: 12),
                 const Text(
-                  'Chaque article part « À EXPÉDIER ». L\'expéditeur choisit le lot et le chauffeur : '
-                  'c\'est à ce moment que la quantité sort du stock et que la livraison part en route.',
+                  'Chaque article part « À PRÉVALIDER ». Une fois prévalidé (quantité inchangée), l\'expéditeur '
+                  'choisit le lot et le chauffeur puis valide l\'expédition : c\'est seulement à ce moment que '
+                  'la quantité sort du stock et que la livraison part en route.',
                   style: TextStyle(fontSize: 12, color: StockColors.muted, height: 1.35),
                 ),
                 const SizedBox(height: 16),
@@ -385,6 +387,6 @@ class StockLotChooser extends StatelessWidget {
 
 /// Message après l'envoi d'une demande (un ou plusieurs articles).
 String stockRequestSentText(List<StockDelivery> created) => created.length == 1
-    ? 'Demande ${created.first.number} envoyée : à expédier vers ${created.first.farmName}'
-    : '${created.length} demandes envoyées (${created.first.number} … ${created.last.number}) : '
-          'à expédier vers ${created.first.farmName}';
+    ? 'Demande ${created.first.number} envoyée pour ${created.first.farmName} : en attente de prévalidation'
+    : '${created.length} demandes envoyées (${created.first.number} … ${created.last.number}) pour '
+          '${created.first.farmName} : en attente de prévalidation';

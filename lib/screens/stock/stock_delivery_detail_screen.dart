@@ -8,9 +8,11 @@ import '../../widgets/stock_widgets.dart';
 import 'stock_delivery_form_screen.dart' show StockLotChooser;
 import 'stock_settings_screen.dart' show showStockDriverSheet;
 
-/// Détail d'une livraison. À EXPÉDIER : l'expéditeur (stock.expedier) choisit le lot, la
-/// quantité et le chauffeur puis la fait partir (le stock sort à ce moment), ou l'annule avec
-/// un motif. EN ROUTE : le bâtiment confirme l'arrivée (stock.recevoir) —
+/// Détail d'une livraison. À PRÉVALIDER : la personne chargée de prévalider (stock.prevalider)
+/// l'accepte telle quelle ou la refuse avec un motif. À EXPÉDIER (prévalidée) : l'expéditeur
+/// (stock.expedier) choisit le lot et le chauffeur puis valide l'expédition — la quantité
+/// prévalidée, jamais modifiée, sort du stock à ce moment-là seulement — ou l'annule avec un
+/// motif. EN ROUTE : le bâtiment confirme l'arrivée (stock.recevoir) —
 /// quantité reçue et état (maquette écran 24) ; un écart ou un état autre que « bon » demande
 /// une remarque. Le magasinier (stock.livrer) peut faire un RETOUR : la quantité revient dans
 /// son lot et son lieu d'origine (on ne supprime jamais une livraison).
@@ -19,6 +21,7 @@ class StockDeliveryDetailScreen extends StatefulWidget {
   final bool canReceive;
   final bool canReturn;
   final bool canShip;
+  final bool canPrevalidate;
 
   const StockDeliveryDetailScreen({
     super.key,
@@ -26,6 +29,7 @@ class StockDeliveryDetailScreen extends StatefulWidget {
     this.canReceive = false,
     this.canReturn = false,
     this.canShip = false,
+    this.canPrevalidate = false,
   });
 
   @override
@@ -168,24 +172,21 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
     if (res == null || !mounted) return;
     final ok = await stockConfirm(
       context,
-      title: 'Expédier la livraison ${d.number} ?',
+      title: 'Valider l\'expédition ${d.number} ?',
       lines: [
-        'Êtes-vous sûr de vouloir expédier ${stockQty(res.quantity)} ${d.unit} de ${d.itemName} '
-            'vers ${d.farmName} ?',
+        'Êtes-vous sûr de vouloir valider l\'expédition de ${stockQty(d.requestedQuantity)} ${d.unit} '
+            'de ${d.itemName} vers ${d.farmName} ?',
         'Lot ${res.lot.lotNumber == 'SANS-LOT' ? 'sans n°' : res.lot.lotNumber} · depuis ${res.lot.locationName}',
         res.driverName == null ? 'Remis en main propre (sans chauffeur)' : 'Chauffeur : ${res.driverName}',
-        if (res.quantity < d.requestedQuantity)
-          'Moins que demandé : ${stockQty(res.quantity)} sur ${stockQty(d.requestedQuantity)} ${d.unit}.',
-        'La quantité sort du stock maintenant et la livraison part « EN ROUTE ».',
+        'La quantité sort du stock MAINTENANT et la livraison part « EN ROUTE ».',
       ],
-      confirm: 'Oui, expédier',
+      confirm: 'Oui, valider l\'expédition',
     );
     if (!ok || !mounted) return;
     try {
       final updated = await runBlocking(
         context,
-        () =>
-            _api.shipDelivery(widget.deliveryId, lotId: res.lot.lotId, quantity: res.quantity, driverId: res.driverId),
+        () => _api.shipDelivery(widget.deliveryId, lotId: res.lot.lotId, driverId: res.driverId),
       );
       if (!mounted) return;
       _changed = true;
@@ -194,6 +195,64 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
         _qty.text = stockQty(updated.sent);
       });
       stockSnack(context, 'Livraison ${updated.number} en route vers ${updated.farmName}', ok: true);
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  Future<void> _prevalidate() async {
+    final d = _d!;
+    final ok = await stockConfirm(
+      context,
+      title: 'Prévalider la demande ${d.number} ?',
+      lines: [
+        'Êtes-vous sûr de vouloir prévalider ${stockQty(d.requestedQuantity)} ${d.unit} de ${d.itemName} '
+            'pour ${d.farmName} ?',
+        'Demandé par ${d.createdBy}. La quantité est prévalidée telle quelle : elle ne pourra plus être modifiée.',
+        'La demande passe « À EXPÉDIER ». Rien ne sort du stock avant la validation de l\'expédition.',
+      ],
+      confirm: 'Oui, prévalider',
+    );
+    if (!ok || !mounted) return;
+    try {
+      final updated = await runBlocking(context, () => _api.prevalidateDelivery(widget.deliveryId));
+      if (!mounted) return;
+      _changed = true;
+      setState(() => _d = updated);
+      stockSnack(context, 'Demande ${updated.number} prévalidée : à expédier', ok: true);
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  Future<void> _refuse() async {
+    final d = _d!;
+    final reason = await showStockTextDialog(
+      context,
+      title: 'Refuser la demande ${d.number}',
+      label: 'Motif (obligatoire)',
+      confirm: 'Continuer',
+    );
+    if (reason == null || reason.trim().isEmpty || !mounted) return;
+    final ok = await stockConfirm(
+      context,
+      title: 'Refuser cette demande ?',
+      lines: [
+        'Êtes-vous sûr de vouloir refuser la demande de ${stockQty(d.requestedQuantity)} ${d.unit} '
+            'de ${d.itemName} pour ${d.farmName} ?',
+        'Motif : ${reason.trim()}',
+        'Rien ne sort du stock. Le refus est définitif.',
+      ],
+      confirm: 'Oui, refuser',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      final updated = await runBlocking(context, () => _api.refuseDelivery(widget.deliveryId, reason: reason.trim()));
+      if (!mounted) return;
+      _changed = true;
+      setState(() => _d = updated);
+      stockSnack(context, 'Demande ${updated.number} refusée', ok: true);
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
     }
@@ -272,6 +331,7 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
                 children: [
                   _summary(d),
                   const SizedBox(height: 14),
+                  if (d.toPrevalidate) _prevalidateBlock(d),
                   if (d.pending) _pendingBlock(d),
                   if (d.cancelled) _cancelledBlock(d),
                   if (d.inTransit && widget.canReceive)
@@ -329,7 +389,7 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
                   children: [
                     Text(d.itemName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                     Text(
-                      d.pending || d.cancelled
+                      !d.shipped
                           ? 'lot choisi à l\'expédition'
                           : [
                               d.lotNumber == 'SANS-LOT' ? 'sans n° de lot' : 'lot ${d.lotNumber}',
@@ -444,14 +504,24 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'À expédier',
+          'Prévalidée · à expédier',
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF1E5A96)),
         ),
         const SizedBox(height: 4),
         Text(
+          d.prevalidationSource == 'needs'
+              ? 'Validée par la direction (liste des besoins ${d.needNumber ?? ''})'
+                    '${d.prevalidatedBy == null ? '' : ' · ${d.prevalidatedBy}'}'
+              : 'Prévalidée${d.prevalidatedBy == null ? '' : ' par ${d.prevalidatedBy}'}'
+                    '${d.prevalidatedAt == null ? '' : ' le ${DateFormat("dd/MM/yyyy 'à' HH:mm").format(d.prevalidatedAt!)}'}',
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.35),
+        ),
+        const SizedBox(height: 4),
+        Text(
           widget.canShip
-              ? 'Choisissez le lot, la quantité et le chauffeur : la quantité sortira du stock au départ.'
-              : 'En attente de l\'expéditeur (lot, chauffeur, départ). Rien n\'est encore sorti du stock.',
+              ? 'Quantité à expédier : ${stockQty(d.requestedQuantity)} ${d.unit} (ne se modifie pas). Choisissez le '
+                    'lot et le chauffeur puis validez l\'expédition : c\'est à ce moment que le stock diminue.'
+              : 'En attente de l\'expéditeur (lot, chauffeur, validation). Rien n\'est encore sorti du stock.',
           style: const TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
         ),
         if (widget.canShip) ...[
@@ -464,7 +534,7 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
             ),
             onPressed: _ship,
             icon: const Icon(Icons.local_shipping_outlined),
-            label: const Text('Expédier'),
+            label: const Text('Préparer et valider l\'expédition'),
           ),
           const SizedBox(height: 6),
           TextButton.icon(
@@ -478,6 +548,55 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
     ),
   );
 
+  /// À prévalider : accepter telle quelle ou refuser (stock.prevalider).
+  Widget _prevalidateBlock(StockDelivery d) => _box(
+    color: const Color(0xFFF3ECFB),
+    border: const Color(0xFFD9C6F0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'À prévalider',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF6A3FA0)),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Demandé par ${d.createdBy}'
+          '${d.createdAt == null ? '' : ' le ${DateFormat("dd/MM/yyyy 'à' HH:mm").format(d.createdAt!)}'}'
+          '${d.note == null ? '' : '\n« ${d.note} »'}',
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.35),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          widget.canPrevalidate
+              ? 'Prévalidez la quantité demandée telle quelle, ou refusez avec un motif. Rien ne sort du stock.'
+              : 'En attente de prévalidation. Rien n\'est encore sorti du stock.',
+          style: const TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
+        ),
+        if (widget.canPrevalidate) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF6A3FA0),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _prevalidate,
+            icon: const Icon(Icons.verified_outlined),
+            label: Text('Prévalider (${stockQty(d.requestedQuantity)} ${d.unit})'),
+          ),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFF9B1C1C)),
+            onPressed: _refuse,
+            icon: const Icon(Icons.block_rounded, size: 18),
+            label: const Text('Refuser la demande'),
+          ),
+        ],
+      ],
+    ),
+  );
+
   Widget _cancelledBlock(StockDelivery d) {
     final fmt = DateFormat("dd/MM/yyyy 'à' HH:mm");
     return _box(
@@ -485,9 +604,13 @@ class _StockDeliveryDetailScreenState extends State<StockDeliveryDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Annulée',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: StockColors.muted),
+          Text(
+            d.refused ? 'Refusée à la prévalidation' : 'Annulée',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 15,
+              color: d.refused ? const Color(0xFF9B1C1C) : StockColors.muted,
+            ),
           ),
           const SizedBox(height: 8),
           _line('Par', '${d.cancelledBy ?? '?'}${d.cancelledAt == null ? '' : ' le ${fmt.format(d.cancelledAt!)}'}'),
@@ -643,17 +766,17 @@ class _ReturnSheetState extends State<_ReturnSheet> {
   }
 }
 
-/// Ce que l'expéditeur a choisi.
+/// Ce que l'expéditeur a choisi (la quantité est celle prévalidée : elle ne se choisit pas).
 class _ShipChoice {
   final StockLotPlace lot;
-  final double quantity;
   final String? driverId;
   final String? driverName;
 
-  const _ShipChoice(this.lot, this.quantity, this.driverId, this.driverName);
+  const _ShipChoice(this.lot, this.driverId, this.driverName);
 }
 
-/// Expédition : lot (le plus tôt périmé proposé), quantité (au plus la demande) et chauffeur.
+/// Expédition : lot (le plus tôt périmé qui a toute la quantité est proposé) et chauffeur. La
+/// quantité prévalidée est affichée, jamais modifiable.
 class _ShipSheet extends StatefulWidget {
   final StockDelivery delivery;
 
@@ -665,7 +788,6 @@ class _ShipSheet extends StatefulWidget {
 
 class _ShipSheetState extends State<_ShipSheet> {
   final _api = StockService.instance;
-  late final _qty = TextEditingController(text: stockQty(widget.delivery.requestedQuantity));
   List<StockLotPlace>? _lots;
   List<StockDriver> _drivers = [];
   StockLotPlace? _lot;
@@ -679,12 +801,6 @@ class _ShipSheetState extends State<_ShipSheet> {
     _load();
   }
 
-  @override
-  void dispose() {
-    _qty.dispose();
-    super.dispose();
-  }
-
   Future<void> _load() async {
     try {
       final r = await Future.wait([_api.itemSheet(widget.delivery.itemId), _api.drivers()]);
@@ -693,9 +809,11 @@ class _ShipSheetState extends State<_ShipSheet> {
       setState(() {
         _lots = lots;
         _drivers = r[1] as List<StockDriver>;
+        final need = widget.delivery.requestedQuantity;
+        bool usable(StockLotPlace l) => !l.toCheck && l.quantity >= need;
         _lot =
-            lots.where((l) => !l.toCheck && l.lotId == widget.delivery.lotId).firstOrNull ??
-            lots.where((l) => !l.toCheck).firstOrNull;
+            lots.where((l) => usable(l) && l.lotId == widget.delivery.lotId).firstOrNull ??
+            lots.where(usable).firstOrNull;
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -712,15 +830,14 @@ class _ShipSheetState extends State<_ShipSheet> {
     });
   }
 
-  double? get _quantity => double.tryParse(_qty.text.trim().replaceAll(',', '.'));
-
   String? get _problem {
     final d = widget.delivery;
-    final q = _quantity;
-    if (_lot == null) return 'Choisissez le lot';
-    if (q == null || q <= 0) return 'Quantité invalide';
-    if (q > d.requestedQuantity) return 'Au plus ${stockQty(d.requestedQuantity)} ${d.unit} (demandé)';
-    if (q > _lot!.quantity) return 'Au plus ${stockQty(_lot!.quantity)} ${d.unit} dans ce lot ici';
+    if (_lot == null) return 'Choisissez un lot qui a les ${stockQty(d.requestedQuantity)} ${d.unit}';
+    if (_lot!.toCheck) return 'Ce lot est « à vérifier » : il ne peut pas sortir';
+    if (_lot!.quantity < d.requestedQuantity) {
+      return 'Ce lot n\'a que ${stockQty(_lot!.quantity)} ${d.unit} ici : il faut ${stockQty(d.requestedQuantity)} '
+          '${d.unit} (quantité prévalidée)';
+    }
     if (_driverId == null && !_handDelivered) return 'Choisissez le chauffeur (ou « remis en main propre »)';
     return null;
   }
@@ -732,7 +849,7 @@ class _ShipSheetState extends State<_ShipSheet> {
       return;
     }
     final driver = _drivers.where((x) => x.id == _driverId).firstOrNull;
-    Navigator.pop(context, _ShipChoice(_lot!, _quantity!, driver?.id, driver?.name));
+    Navigator.pop(context, _ShipChoice(_lot!, driver?.id, driver?.name));
   }
 
   @override
@@ -747,9 +864,23 @@ class _ShipSheetState extends State<_ShipSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Expédier ${d.number}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            Text(
-              '${d.itemName} → ${d.farmName} · demandé ${stockQty(d.requestedQuantity)} ${d.unit}',
-              style: const TextStyle(color: StockColors.muted),
+            Text('${d.itemName} → ${d.farmName}', style: const TextStyle(color: StockColors.muted)),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: StockColors.tealTint, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock_outline_rounded, size: 18, color: StockColors.tealDark),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Quantité prévalidée : ${stockQty(d.requestedQuantity)} ${d.unit} (ne se modifie pas)',
+                      style: const TextStyle(fontWeight: FontWeight.w800, color: StockColors.tealDark),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -779,19 +910,6 @@ class _ShipSheetState extends State<_ShipSheet> {
                             _lot = l;
                             _error = null;
                           }),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _qty,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          onChanged: (_) => setState(() => _error = null),
-                          decoration: stockInput(
-                            'Quantité expédiée',
-                            suffix: d.unit,
-                            helper:
-                                'Demandé : ${stockQty(d.requestedQuantity)} ${d.unit}'
-                                '${_lot == null ? '' : ' · ${stockQty(_lot!.quantity)} dans ce lot'}',
-                          ),
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String?>(

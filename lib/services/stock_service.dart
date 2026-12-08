@@ -170,17 +170,20 @@ class StockService {
       StockDelivery.fromMap(Map<String, dynamic>.from(m)),
   ];
 
-  /// Expédition : lot, quantité et chauffeur ; la quantité sort du stock, la livraison part en route.
-  Future<StockDelivery> shipDelivery(
-    String id, {
-    required String lotId,
-    required double quantity,
-    String? driverId,
-  }) async => StockDelivery.fromMap(
-    Map<String, dynamic>.from(
-      await _post('/deliveries/$id/ship', {'lotId': lotId, 'quantity': quantity, 'driverId': driverId}),
-    ),
-  );
+  /// Prévalidation : la demande est acceptée telle quelle et devient « à expédier ».
+  Future<StockDelivery> prevalidateDelivery(String id) async =>
+      StockDelivery.fromMap(Map<String, dynamic>.from(await _post('/deliveries/$id/prevalidate', {})));
+
+  /// Refus à la prévalidation (motif obligatoire).
+  Future<StockDelivery> refuseDelivery(String id, {required String reason}) async =>
+      StockDelivery.fromMap(Map<String, dynamic>.from(await _post('/deliveries/$id/refuse', {'reason': reason})));
+
+  /// Validation de l'expédition : lot et chauffeur ; la quantité prévalidée (jamais modifiée)
+  /// sort du stock à ce moment et la livraison part en route.
+  Future<StockDelivery> shipDelivery(String id, {required String lotId, String? driverId}) async =>
+      StockDelivery.fromMap(
+        Map<String, dynamic>.from(await _post('/deliveries/$id/ship', {'lotId': lotId, 'driverId': driverId})),
+      );
 
   /// Annule une livraison encore à expédier (motif obligatoire).
   Future<StockDelivery> cancelDelivery(String id, {required String reason}) async =>

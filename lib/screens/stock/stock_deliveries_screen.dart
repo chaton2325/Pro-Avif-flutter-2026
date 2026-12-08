@@ -24,7 +24,7 @@ class StockDeliveriesScreen extends StatefulWidget {
 }
 
 class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with SingleTickerProviderStateMixin {
-  static const _tabsKeys = ['pending', 'in_transit', 'received', 'gaps', 'cancelled'];
+  static const _tabsKeys = ['to_prevalidate', 'pending', 'in_transit', 'received', 'gaps', 'cancelled,refused'];
   static const _page = 30;
   final _api = StockService.instance;
   late final TabController _tabs = TabController(length: _tabsKeys.length, vsync: this);
@@ -37,6 +37,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   bool get _canDeliver => widget.isAdmin || PermissionService.instance.can('stock.livrer');
   bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
   bool get _canShip => widget.isAdmin || PermissionService.instance.can('stock.expedier');
+  bool get _canPrevalidate => widget.isAdmin || PermissionService.instance.can('stock.prevalider');
   bool get _canRequest => _canDeliver || PermissionService.instance.can('stock.demander');
 
   /// Compte rattaché à des bâtiments : la liste ne montre que les leurs (filtre du service).
@@ -117,6 +118,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           canReceive: _canReceive,
           canReturn: _canDeliver,
           canShip: _canShip,
+          canPrevalidate: _canPrevalidate,
         ),
       ),
     );
@@ -158,11 +160,12 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: [
+            Tab(text: tab('À prévalider', 'to_prevalidate')),
             Tab(text: tab('À expédier', 'pending')),
             Tab(text: tab('En route', 'in_transit')),
             Tab(text: tab('Reçues', 'received')),
             Tab(text: tab('Écarts', 'gaps')),
-            Tab(text: tab('Annulées', 'cancelled')),
+            Tab(text: 'Annulées / refusées'),
           ],
         ),
       ),
@@ -195,8 +198,9 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   Widget _list(String key) {
     final items = _items[key] ?? [];
     final empty = switch (key) {
-      'pending' => 'Aucune livraison à expédier.',
-      'cancelled' => 'Aucune livraison annulée.',
+      'to_prevalidate' => 'Aucune demande à prévalider.',
+      'pending' => 'Aucune demande prévalidée à expédier.',
+      'cancelled,refused' => 'Aucune demande annulée ou refusée.',
       'in_transit' => 'Aucune livraison en route.',
       'received' => 'Aucune livraison reçue.',
       _ => 'Aucun écart entre envoyé et reçu.',
@@ -207,11 +211,19 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
         children: [
+          if (key == 'to_prevalidate' && _canPrevalidate && items.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                'Touchez une demande pour la prévalider (telle quelle) ou la refuser avec un motif.',
+                style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
+              ),
+            ),
           if (key == 'pending' && _canShip && items.isNotEmpty)
             const Padding(
               padding: EdgeInsets.only(bottom: 10),
               child: Text(
-                'Touchez une demande pour choisir le lot et le chauffeur, puis l\'expédier.',
+                'Touchez une demande prévalidée pour choisir le lot et le chauffeur, puis valider l\'expédition.',
                 style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
               ),
             ),
@@ -256,8 +268,12 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
 /// Carte d'une livraison (maquette écran 09) : article → bâtiment, lot, lieu, date, chauffeur,
 /// quantité et état (EN ROUTE / REÇU / ÉCART).
 Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
-  final (tag, bg, fg) = d.pending
+  final (tag, bg, fg) = d.toPrevalidate
+      ? ('À PRÉVALIDER', const Color(0xFFF3ECFB), const Color(0xFF6A3FA0))
+      : d.pending
       ? ('À EXPÉDIER', const Color(0xFFEAF2FB), const Color(0xFF1E5A96))
+      : d.refused
+      ? ('REFUSÉE', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
       : d.cancelled
       ? ('ANNULÉE', const Color(0xFFF3F3F1), StockColors.muted)
       : d.inTransit

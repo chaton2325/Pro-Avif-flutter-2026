@@ -796,8 +796,14 @@ class StockDelivery {
   final double requestedQuantity;
   final String? driverName;
   final String? note;
-  final String status; // pending (à expédier) | in_transit | received | cancelled
+
+  /// to_prevalidate (demande à prévalider) | pending (prévalidée, à expédier) | in_transit |
+  /// received | cancelled (annulée avant expédition) | refused (refusée à la prévalidation)
+  final String status;
   final String? needNumber; // liste des besoins d'où vient la demande
+  final String? prevalidatedBy;
+  final DateTime? prevalidatedAt;
+  final String? prevalidationSource; // request (prévalidée) | needs (liste des besoins validée)
   final String? shippedBy;
   final DateTime? shippedAt;
   final String? cancelReason;
@@ -835,6 +841,9 @@ class StockDelivery {
     this.note,
     required this.status,
     this.needNumber,
+    this.prevalidatedBy,
+    this.prevalidatedAt,
+    this.prevalidationSource,
     this.shippedBy,
     this.shippedAt,
     this.cancelReason,
@@ -853,8 +862,10 @@ class StockDelivery {
   }) : requestedQuantity = requestedQuantity ?? quantity;
 
   bool get inTransit => status == 'in_transit';
+  bool get toPrevalidate => status == 'to_prevalidate';
   bool get pending => status == 'pending';
-  bool get cancelled => status == 'cancelled';
+  bool get refused => status == 'refused';
+  bool get cancelled => status == 'cancelled' || status == 'refused';
   bool get shipped => status == 'in_transit' || status == 'received';
   bool get fromFridge => fromLocationType == 'frigo';
 
@@ -884,6 +895,9 @@ class StockDelivery {
       note: m['note'] as String?,
       status: m['status'] as String? ?? 'in_transit',
       needNumber: m['needNumber'] as String?,
+      prevalidatedBy: m['prevalidatedBy'] as String?,
+      prevalidatedAt: stockDate(m['prevalidatedAt']),
+      prevalidationSource: m['prevalidationSource'] as String?,
       shippedBy: m['shippedBy'] as String?,
       shippedAt: stockDate(m['shippedAt']),
       cancelReason: m['cancelReason'] as String?,
