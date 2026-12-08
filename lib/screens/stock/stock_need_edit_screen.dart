@@ -205,6 +205,14 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
       return;
     }
     final lines = _lines!;
+    final noFarm = lines.where((l) => l.farmId == null).toList();
+    if (noFarm.isNotEmpty) {
+      stockSnack(
+        context,
+        'Choisissez le bâtiment de : ${noFarm.map((l) => l.itemName).join(', ')} (touchez la ligne en rouge)',
+      );
+      return;
+    }
     final ok = await stockConfirm(
       context,
       title: 'Envoyer la liste à la direction ?',
@@ -213,9 +221,6 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
         for (final l in lines.take(8))
           '• ${stockQty(l.quantity)} ${l.unit} ${l.itemName}${l.farmName == null ? '' : ' → ${l.farmName}'}',
         if (lines.length > 8) '… et ${lines.length - 8} autre(s)',
-        if (lines.any((l) => l.farmId == null))
-          '${lines.where((l) => l.farmId == null).length} ligne(s) sans bâtiment : pas de livraison après '
-              'validation (réapprovisionnement du magasin). Touchez une ligne pour choisir son bâtiment.',
         'Une fois envoyée, la liste ne peut plus être modifiée.',
       ],
       confirm: 'Oui, envoyer',
@@ -499,7 +504,10 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
           padding: const EdgeInsets.fromLTRB(10, 10, 2, 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: StockColors.border),
+            border: Border.all(
+              color: l.farmId == null ? const Color(0xFFE0A0A0) : StockColors.border,
+              width: l.farmId == null ? 1.5 : 1,
+            ),
           ),
           child: Row(
             children: [
@@ -535,7 +543,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                     ),
                     Text(
                       [
-                        l.farmName != null ? '🏠 ${l.farmName}' : 'pour le magasin',
+                        l.farmName != null ? '🏠 ${l.farmName}' : '⚠ bâtiment à choisir',
                         l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
                         if (PermissionService.instance.isAdmin) _dispo(l.itemId, l.unit),
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
@@ -582,7 +590,8 @@ class _LineSheetState extends State<_LineSheet> {
   late final _reason = TextEditingController(text: widget.line?.reason ?? '');
   late String? _itemId = widget.line?.itemId;
   late String? _placeId = widget.line?.locationId;
-  late String? _farmId = widget.line?.farmId;
+  // Bâtiment : celui de la ligne, ou d'office le seul bâtiment possible.
+  late String? _farmId = widget.line?.farmId ?? (widget.farms.length == 1 ? widget.farms.first.id : null);
   String? _error;
 
   @override
@@ -607,6 +616,8 @@ class _LineSheetState extends State<_LineSheet> {
     String? err;
     if (widget.line == null && item == null) {
       err = 'Choisissez l\'article';
+    } else if (_farmId == null || !widget.farms.any((f) => f.id == _farmId)) {
+      err = 'Choisissez le bâtiment qui en a besoin';
     } else if (q == null || q <= 0) {
       err = 'Quantité invalide';
     }
@@ -719,15 +730,11 @@ class _LineSheetState extends State<_LineSheet> {
               initialValue: widget.farms.any((f) => f.id == _farmId) ? _farmId : null,
               isExpanded: true,
               decoration: stockInput(
-                'Pour le bâtiment (facultatif)',
-                helper: _farmId == null
-                    ? 'Sans bâtiment : réapprovisionnement du magasin'
-                    : 'Accordé, il deviendra une livraison à expédier vers ce bâtiment',
+                'Pour quel bâtiment ?',
+                helper: 'Obligatoire · accordé, il deviendra une livraison à expédier vers ce bâtiment',
               ),
-              items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('— Aucun (magasin) —')),
-                for (final f in widget.farms) DropdownMenuItem<String?>(value: f.id, child: Text(f.name)),
-              ],
+              hint: const Text('Choisir le bâtiment'),
+              items: [for (final f in widget.farms) DropdownMenuItem<String?>(value: f.id, child: Text(f.name))],
               onChanged: (v) => setState(() => _farmId = v),
             ),
             const SizedBox(height: 12),
@@ -735,10 +742,7 @@ class _LineSheetState extends State<_LineSheet> {
               controller: _qty,
               autofocus: widget.line != null,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: stockInput(
-                _farmId == null ? 'Quantité à commander' : 'Quantité demandée',
-                suffix: item?.unit ?? widget.line?.unit,
-              ),
+              decoration: stockInput('Quantité demandée', suffix: item?.unit ?? widget.line?.unit),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -781,7 +785,7 @@ class _ManySheet extends StatefulWidget {
 class _ManySheetState extends State<_ManySheet> {
   late final _qty = {for (final i in widget.items) i.id: TextEditingController()};
   final _reason = TextEditingController();
-  String? _farmId;
+  late String? _farmId = widget.farms.length == 1 ? widget.farms.first.id : null;
   String? _error;
 
   @override
@@ -796,6 +800,10 @@ class _ManySheetState extends State<_ManySheet> {
   double? _q(String id) => double.tryParse(_qty[id]!.text.trim().replaceAll(',', '.'));
 
   void _ok() {
+    if (_farmId == null) {
+      setState(() => _error = 'Choisissez le bâtiment qui en a besoin');
+      return;
+    }
     final bad = widget.items.where((i) => (_q(i.id) ?? 0) <= 0).toList();
     if (bad.isNotEmpty) {
       setState(() => _error = 'Quantité manquante ou invalide : ${bad.map((i) => i.name).join(', ')}');
@@ -841,15 +849,11 @@ class _ManySheetState extends State<_ManySheet> {
                 initialValue: _farmId,
                 isExpanded: true,
                 decoration: stockInput(
-                  'Pour le bâtiment (facultatif, pour tous)',
-                  helper: _farmId == null
-                      ? 'Sans bâtiment : réapprovisionnement du magasin'
-                      : 'Accordés, ils deviendront des livraisons à expédier vers ce bâtiment',
+                  'Pour quel bâtiment ? (pour tous ces produits)',
+                  helper: 'Obligatoire · accordés, ils deviendront des livraisons à expédier vers ce bâtiment',
                 ),
-                items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('— Aucun (magasin) —')),
-                  for (final f in widget.farms) DropdownMenuItem<String?>(value: f.id, child: Text(f.name)),
-                ],
+                hint: const Text('Choisir le bâtiment'),
+                items: [for (final f in widget.farms) DropdownMenuItem<String?>(value: f.id, child: Text(f.name))],
                 onChanged: (v) => setState(() => _farmId = v),
               ),
               const SizedBox(height: 12),
