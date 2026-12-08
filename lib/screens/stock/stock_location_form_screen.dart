@@ -81,6 +81,21 @@ class _StockLocationFormScreenState extends State<StockLocationFormScreen> {
       'note': _note.text.trim(),
       if (_fridge) ...{'parentId': _parentId, 'tempMin': min, 'tempMax': max, 'readingHour': _hour},
     };
+    final what = _fridge ? 'frigo' : 'magasin';
+    final parent = widget.magasins.where((m) => m.id == _parentId).firstOrNull?.name;
+    final ok = await stockConfirm(
+      context,
+      title: _l == null ? 'Créer ce $what ?' : 'Enregistrer les modifications ?',
+      lines: [
+        _l == null
+            ? 'Êtes-vous sûr de vouloir créer le $what « ${_name.text.trim()} » ?'
+            : 'Êtes-vous sûr de vouloir enregistrer le $what « ${_name.text.trim()} » ?',
+        if (_fridge && parent != null) 'Situé dans le magasin « $parent »',
+        if (_fridge) 'Plage de température : ${_fmt(min!)} à ${_fmt(max!)} °C · relevé à $_hour',
+      ],
+      confirm: _l == null ? 'Oui, créer' : 'Oui, enregistrer',
+    );
+    if (!ok || !mounted) return;
     try {
       await runBlocking(context, () => StockService.instance.saveLocation(id: _l?.id, body: body));
       if (mounted) Navigator.pop(context, _type); // le type réellement enregistré (magasin | frigo)

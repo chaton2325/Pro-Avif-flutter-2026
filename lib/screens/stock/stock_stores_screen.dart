@@ -4,6 +4,8 @@ import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/stock_location_contents.dart';
+import '../../widgets/stock_widgets.dart';
+import 'stock_location_form_screen.dart';
 
 /// Magasins : chaque magasin avec ce qu'il contient (articles, lots) et ses frigos. Un appui
 /// ouvre le contenu du magasin, lot par lot ; ses frigos s'ouvrent depuis la même page.
@@ -21,6 +23,24 @@ class _StockStoresScreenState extends State<StockStoresScreen> {
   String? _error;
 
   bool get _canMove => widget.isAdmin || PermissionService.instance.can('stock.deplacer');
+
+  /// Créer un magasin : réservé au paramétrage (stock.parametrer) ou à l'administrateur.
+  bool get _canSetup => widget.isAdmin || PermissionService.instance.can('stock.parametrer');
+
+  Future<void> _addStore() async {
+    final saved = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StockLocationFormScreen(
+          magasins: (_places ?? []).where((l) => !l.isFridge).toList(),
+          initialType: 'magasin',
+        ),
+      ),
+    );
+    if (saved == null || !mounted) return;
+    stockSnack(context, saved == 'frigo' ? 'Frigo créé' : 'Magasin créé', ok: true);
+    _load();
+  }
 
   @override
   void initState() {
@@ -71,6 +91,15 @@ class _StockStoresScreenState extends State<StockStoresScreen> {
           ],
         ),
       ),
+      floatingActionButton: _canSetup && _places != null
+          ? FloatingActionButton.extended(
+              backgroundColor: StockColors.teal,
+              foregroundColor: Colors.white,
+              onPressed: _addStore,
+              icon: const Icon(Icons.add_business_rounded),
+              label: const Text('Ajouter un magasin', style: TextStyle(fontWeight: FontWeight.w800)),
+            )
+          : null,
       body: _error != null
           ? Center(
               child: Column(
@@ -88,15 +117,17 @@ class _StockStoresScreenState extends State<StockStoresScreen> {
               color: StockColors.teal,
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
                 children: [
                   if (stores.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 60),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 60),
                       child: Text(
-                        'Aucun magasin. Créez-les dans le Paramétrage.',
+                        _canSetup
+                            ? 'Aucun magasin. Touchez « Ajouter un magasin » pour en créer un.'
+                            : 'Aucun magasin pour le moment.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: StockColors.muted),
+                        style: const TextStyle(color: StockColors.muted),
                       ),
                     ),
                   for (final m in stores) _storeCard(m),
