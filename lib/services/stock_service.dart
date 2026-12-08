@@ -185,6 +185,23 @@ class StockService {
         Map<String, dynamic>.from(await _post('/deliveries/$id/ship', {'lotId': lotId, 'driverId': driverId})),
       );
 
+  /// Expédie toute une demande en une fois : un lot par livraison, un seul chauffeur (aucun :
+  /// remis en main propre). Tout part ou rien ne part.
+  Future<List<StockDelivery>> shipDeliveries(
+    List<({String deliveryId, String lotId})> lines, {
+    String? driverId,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _post('/deliveries/ship-batch', {
+        'lines': [
+          for (final l in lines) {'deliveryId': l.deliveryId, 'lotId': l.lotId},
+        ],
+        'driverId': driverId,
+      }),
+    );
+    return [for (final d in res['items'] as List) StockDelivery.fromMap(Map<String, dynamic>.from(d))];
+  }
+
   /// Annule une livraison encore à expédier (motif obligatoire).
   Future<StockDelivery> cancelDelivery(String id, {required String reason}) async =>
       StockDelivery.fromMap(Map<String, dynamic>.from(await _post('/deliveries/$id/cancel', {'reason': reason})));
