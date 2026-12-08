@@ -466,9 +466,12 @@ class _StockNeedDetailScreenState extends State<StockNeedDetailScreen> {
   }
 
   /// On ne valide que ce qui est en stock : accordé (pour l'article) > disponible.
+  /// Une ligne à 0 (refusée) n'est jamais en défaut, même si le disponible est négatif (stock
+  /// déjà réservé au-delà de ce qui est en magasin).
   bool _short(StockNeedLine l) {
     final av = _avail(l);
-    return av != null && _grantedForItem(l.itemId) > av + 1e-9;
+    if (av == null || (_dec[l.id]?.value ?? 0) <= 0) return false;
+    return _grantedForItem(l.itemId) > (av < 0 ? 0 : av) + 1e-9;
   }
 
   Future<void> _validate() async {
