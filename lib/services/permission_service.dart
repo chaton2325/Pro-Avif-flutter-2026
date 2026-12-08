@@ -100,6 +100,10 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
     return const [];
   }
 
+  /// Administrateur de l'application (rôle admin) : seul à voir les quantités en stock
+  /// quand on saisit des besoins ou une demande de matériel.
+  bool get isAdmin => MongoService().currentUser?.role == 'admin';
+
   /// Bâtiments auxquels le compte connecté est rattaché (voir Accès & permissions) : il ne
   /// voit et ne demande que pour ceux-là. null = aucune restriction (super admin, ou compte
   /// rattaché à aucun bâtiment). Tant que les permissions ne sont pas chargées : sa ferme.

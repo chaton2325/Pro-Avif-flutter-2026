@@ -91,7 +91,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
       keyOf: (i) => i.id,
       labelOf: (i) => i.name,
       subtitleOf: (i) => i.categoryName ?? '',
-      trailingOf: (i) => 'stock ${stockQty(i.stock)} ${i.unit}',
+      trailingOf: PermissionService.instance.isAdmin ? (i) => 'stock ${stockQty(i.stock)} ${i.unit}' : null,
       photoOf: (i) => i.photoFileId,
       iconOf: (i) => i.categoryIcon ?? '📦',
       already: {for (final l in _lines) l.item.id},
@@ -107,7 +107,10 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
   Future<void> _submit() async {
     if (!_ready) return;
     final farm = _farms!.firstWhere((f) => f.id == _farmId).name;
-    final short = _lines.where((l) => l.quantity! > l.item.stock).toList();
+    // Seul l'admin voit le stock : pour les autres, on demande librement, tout se joue à la validation.
+    final short = PermissionService.instance.isAdmin
+        ? _lines.where((l) => l.quantity! > l.item.stock).toList()
+        : <_ReqLine>[];
     final ok = await stockConfirm(
       context,
       title: _lines.length > 1 ? 'Demander ces ${_lines.length} articles ?' : 'Demander cette livraison ?',
@@ -249,13 +252,16 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(i.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                Text(
-                  'Stock : ${stockQty(i.stock)} ${i.unit}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: q != null && q > i.stock ? StockColors.warn : StockColors.muted,
-                  ),
-                ),
+                if (PermissionService.instance.isAdmin)
+                  Text(
+                    'Stock : ${stockQty(i.stock)} ${i.unit}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: q != null && q > i.stock ? StockColors.warn : StockColors.muted,
+                    ),
+                  )
+                else if (i.categoryName != null)
+                  Text(i.categoryName!, style: const TextStyle(fontSize: 12, color: StockColors.muted)),
               ],
             ),
           ),

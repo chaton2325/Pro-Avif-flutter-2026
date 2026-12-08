@@ -125,7 +125,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
       keyOf: (i) => i.id,
       labelOf: (i) => i.name,
       subtitleOf: (i) => i.categoryName ?? '',
-      trailingOf: (i) => 'stock ${stockQty(i.stock)} ${i.unit}',
+      trailingOf: PermissionService.instance.isAdmin ? (i) => 'stock ${stockQty(i.stock)} ${i.unit}' : null,
       photoOf: (i) => i.photoFileId,
       iconOf: (i) => i.categoryIcon ?? '📦',
       already: {for (final l in _lines ?? <StockNeedLine>[]) l.itemId},
@@ -575,8 +575,10 @@ class _LineSheetState extends State<_LineSheet> {
             ),
             if (widget.line?.auto == true)
               Text(
-                'Proposé automatiquement : stock ${stockQty(widget.line!.stockAtCreation)} / seuil '
-                '${stockQty(widget.line!.threshold)}',
+                PermissionService.instance.isAdmin
+                    ? 'Proposé automatiquement : stock ${stockQty(widget.line!.stockAtCreation)} / seuil '
+                          '${stockQty(widget.line!.threshold)}'
+                    : 'Proposé automatiquement (stock bas)',
                 style: const TextStyle(color: StockColors.muted),
               ),
             const SizedBox(height: 14),
@@ -590,7 +592,8 @@ class _LineSheetState extends State<_LineSheet> {
                     DropdownMenuItem(
                       value: i.id,
                       child: Text(
-                        '${i.categoryIcon ?? ''} ${i.name} · stock ${stockQty(i.stock)}',
+                        '${i.categoryIcon ?? ''} ${i.name}'
+                        '${PermissionService.instance.isAdmin ? ' · stock ${stockQty(i.stock)}' : ''}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -765,7 +768,7 @@ class _ManySheetState extends State<_ManySheet> {
                           children: [
                             Text(i.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                             Text(
-                              'stock ${stockQty(i.stock)} ${i.unit}',
+                              PermissionService.instance.isAdmin ? 'stock ${stockQty(i.stock)} ${i.unit}' : i.unit,
                               style: const TextStyle(fontSize: 12, color: StockColors.muted),
                             ),
                           ],
