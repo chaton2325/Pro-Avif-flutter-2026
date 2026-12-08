@@ -104,6 +104,14 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
   /// quand on saisit des besoins ou une demande de matériel.
   bool get isAdmin => MongoService().currentUser?.role == 'admin';
 
+  /// Voir les quantités en stock en saisissant une demande ou des besoins : l'admin, ou un
+  /// compte à qui on a accordé stock.quantites.
+  bool get canSeeStockQty => isAdmin || can('stock.quantites');
+
+  /// Historique « Déjà utilisé » de tous les bâtiments (avec le filtre par bâtiment) : l'admin,
+  /// ou un compte à qui on a accordé stock.utilisations — même s'il est rattaché à un bâtiment.
+  bool get canSeeUsage => isAdmin || can('stock.utilisations');
+
   /// Bâtiments auxquels le compte connecté est rattaché (voir Accès & permissions) : il ne
   /// voit et ne demande que pour ceux-là. null = aucune restriction (super admin, ou compte
   /// rattaché à aucun bâtiment). Tant que les permissions ne sont pas chargées : sa ferme.

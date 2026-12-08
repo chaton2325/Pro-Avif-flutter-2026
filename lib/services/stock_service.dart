@@ -225,8 +225,11 @@ class StockService {
       );
 
   // --- Matériel sur site et transferts (M5) -----------------------------------------------
-  Future<List<StockSite>> sites() async =>
-      _list(await _get('/sites', {if (_onlyFarms != null) 'farmIds': _onlyFarms!})).map(StockSite.fromMap).toList();
+  /// allFarms : tous les bâtiments, sans le filtre du rattachement (historique « Déjà utilisé »
+  /// avec stock.utilisations).
+  Future<List<StockSite>> sites({bool allFarms = false}) async => _list(
+    await _get('/sites', {if (!allFarms && _onlyFarms != null) 'farmIds': _onlyFarms!}),
+  ).map(StockSite.fromMap).toList();
 
   /// Tout le matériel des bâtiments (bâtiment × article × lot) — seulement ceux du compte s'il est rattaché.
   Future<List<StockSiteItem>> allSiteItems() async => _list(
@@ -260,7 +263,7 @@ class StockService {
     int limit = 50,
   }) async {
     String day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-    final farms = farmId ?? _onlyFarms;
+    final farms = farmId ?? (PermissionService.instance.canSeeUsage ? null : _onlyFarms);
     final res = Map<String, dynamic>.from(
       await _get('/sites/usage', {
         if (farms != null) 'farmIds': farms,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/stock.dart';
+import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/stock_use_sheet.dart';
@@ -134,11 +135,12 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Déjà utilisé (historique)',
-            icon: const Icon(Icons.history_rounded),
-            onPressed: _history,
-          ),
+          if (PermissionService.instance.canSeeUsage)
+            IconButton(
+              tooltip: 'Déjà utilisé (historique)',
+              icon: const Icon(Icons.history_rounded),
+              onPressed: _history,
+            ),
         ],
       ),
       body: _error != null
@@ -171,18 +173,20 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
       children: [
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: StockColors.tealDark,
-            side: const BorderSide(color: StockColors.teal),
-            minimumSize: const Size.fromHeight(44),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        if (PermissionService.instance.canSeeUsage) ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: StockColors.tealDark,
+              side: const BorderSide(color: StockColors.teal),
+              minimumSize: const Size.fromHeight(44),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _history,
+            icon: const Icon(Icons.history_rounded),
+            label: const Text('Historique de ce qui est déjà utilisé', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
-          onPressed: _history,
-          icon: const Icon(Icons.history_rounded),
-          label: const Text('Historique de ce qui est déjà utilisé', style: TextStyle(fontWeight: FontWeight.w800)),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
         SegmentedButton<bool>(
           segments: const [
             ButtonSegment(value: false, icon: Icon(Icons.home_work_outlined), label: Text('Par bâtiment')),

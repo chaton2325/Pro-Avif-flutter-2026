@@ -36,8 +36,8 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
   bool _oldestFirst = false; // tri par date du détail
   List<StockSite>? _farms;
 
-  /// L'admin choisit le bâtiment (quand l'écran n'est pas déjà celui d'un bâtiment).
-  bool get _canPickFarm => widget.farmId == null && PermissionService.instance.isAdmin;
+  /// L'admin (ou stock.utilisations) choisit le bâtiment (quand l'écran n'est pas déjà celui d'un bâtiment).
+  bool get _canPickFarm => widget.farmId == null && PermissionService.instance.canSeeUsage;
 
   String? get _fid => widget.farmId ?? _farmId;
 
@@ -56,7 +56,7 @@ class _StockUsageHistoryScreenState extends State<StockUsageHistoryScreen> {
     super.initState();
     if (_canPickFarm) {
       _api
-          .sites()
+          .sites(allFarms: true)
           .then((f) {
             if (mounted) setState(() => _farms = f);
           })

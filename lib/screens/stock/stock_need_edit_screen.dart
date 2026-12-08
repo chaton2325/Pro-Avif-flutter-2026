@@ -67,7 +67,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
         MongoService().getFarms(),
         if (widget.need == null) _api.needSuggestions(),
       ]);
-      final stockNow = PermissionService.instance.isAdmin
+      final stockNow = PermissionService.instance.canSeeStockQty
           ? await _api.needsAvailability()
           : <String, StockAvailability>{};
       if (!mounted) return;
@@ -141,7 +141,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
       keyOf: (i) => i.id,
       labelOf: (i) => i.name,
       subtitleOf: (i) => i.categoryName ?? '',
-      trailingOf: PermissionService.instance.isAdmin ? (i) => _dispo(i.id, i.unit) : null,
+      trailingOf: PermissionService.instance.canSeeStockQty ? (i) => _dispo(i.id, i.unit) : null,
       photoOf: (i) => i.photoFileId,
       iconOf: (i) => i.categoryIcon ?? '📦',
       already: {for (final l in _lines ?? <StockNeedLine>[]) l.itemId},
@@ -545,7 +545,7 @@ class _StockNeedEditScreenState extends State<StockNeedEditScreen> {
                       [
                         l.farmName != null ? '🏠 ${l.farmName}' : '⚠ bâtiment à choisir',
                         l.locationId == null ? 'sans lieu' : '${l.inFridge ? '❄' : '🏬'} ${l.locationName}',
-                        if (PermissionService.instance.isAdmin) _dispo(l.itemId, l.unit),
+                        if (PermissionService.instance.canSeeStockQty) _dispo(l.itemId, l.unit),
                         if (l.reason != null && l.reason!.isNotEmpty) l.reason!,
                       ].join(' · '),
                       maxLines: 2,
@@ -684,7 +684,7 @@ class _LineSheetState extends State<_LineSheet> {
             ),
             if (widget.line?.auto == true)
               Text(
-                PermissionService.instance.isAdmin
+                PermissionService.instance.canSeeStockQty
                     ? 'Proposé automatiquement (seuil ${stockQty(widget.line!.threshold)}) · '
                           'aujourd\'hui : ${_dispo(widget.line!.itemId, widget.line!.unit)}'
                     : 'Proposé automatiquement (stock bas)',
@@ -702,7 +702,7 @@ class _LineSheetState extends State<_LineSheet> {
                       value: i.id,
                       child: Text(
                         '${i.categoryIcon ?? ''} ${i.name}'
-                        '${PermissionService.instance.isAdmin ? ' · ${_dispo(i.id, i.unit)}' : ''}',
+                        '${PermissionService.instance.canSeeStockQty ? ' · ${_dispo(i.id, i.unit)}' : ''}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -870,7 +870,7 @@ class _ManySheetState extends State<_ManySheet> {
                           children: [
                             Text(i.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                             Text(
-                              PermissionService.instance.isAdmin ? _dispo(i.id, i.unit) : i.unit,
+                              PermissionService.instance.canSeeStockQty ? _dispo(i.id, i.unit) : i.unit,
                               style: const TextStyle(fontSize: 12, color: StockColors.muted),
                             ),
                           ],

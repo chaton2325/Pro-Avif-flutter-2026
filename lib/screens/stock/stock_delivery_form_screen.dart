@@ -91,7 +91,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
       keyOf: (i) => i.id,
       labelOf: (i) => i.name,
       subtitleOf: (i) => i.categoryName ?? '',
-      trailingOf: PermissionService.instance.isAdmin ? (i) => 'stock ${stockQty(i.stock)} ${i.unit}' : null,
+      trailingOf: PermissionService.instance.canSeeStockQty ? (i) => 'stock ${stockQty(i.stock)} ${i.unit}' : null,
       photoOf: (i) => i.photoFileId,
       iconOf: (i) => i.categoryIcon ?? '📦',
       already: {for (final l in _lines) l.item.id},
@@ -108,7 +108,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
     if (!_ready) return;
     final farm = _farms!.firstWhere((f) => f.id == _farmId).name;
     // Seul l'admin voit le stock : pour les autres, on demande librement, tout se joue à la validation.
-    final short = PermissionService.instance.isAdmin
+    final short = PermissionService.instance.canSeeStockQty
         ? _lines.where((l) => l.quantity! > l.item.stock).toList()
         : <_ReqLine>[];
     final ok = await stockConfirm(
@@ -252,7 +252,7 @@ class _StockDeliveryFormScreenState extends State<StockDeliveryFormScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(i.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                if (PermissionService.instance.isAdmin)
+                if (PermissionService.instance.canSeeStockQty)
                   Text(
                     'Stock : ${stockQty(i.stock)} ${i.unit}',
                     style: TextStyle(

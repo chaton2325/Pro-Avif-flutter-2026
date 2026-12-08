@@ -407,16 +407,17 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Déjà utilisé (historique)',
-            icon: const Icon(Icons.history_rounded),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => StockUsageHistoryScreen(farmId: widget.farmId, farmName: widget.farmName),
+          if (PermissionService.instance.canSeeUsage)
+            IconButton(
+              tooltip: 'Déjà utilisé (historique)',
+              icon: const Icon(Icons.history_rounded),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => StockUsageHistoryScreen(farmId: widget.farmId, farmName: widget.farmName),
+                ),
               ),
             ),
-          ),
           if (widget.canSend)
             IconButton(
               tooltip: 'Inventaire de départ',
