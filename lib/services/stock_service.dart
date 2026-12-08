@@ -233,6 +233,22 @@ class StockService {
     await _get('/sites/items', {if (_onlyFarms != null) 'farmIds': _onlyFarms!}),
   ).map(StockSiteItem.fromMap).toList();
 
+  /// Déclarer l'utilisation de matériel dans un bâtiment : une quantité, ou tout le lot.
+  Future<void> useOnSite(
+    String farmId, {
+    required String itemId,
+    required String lotNumber,
+    double? quantity,
+    bool all = false,
+    String? note,
+  }) async => _post('/sites/$farmId/use', {
+    'itemId': itemId,
+    'lotNumber': lotNumber,
+    'quantity': quantity,
+    'all': all,
+    'note': note,
+  });
+
   Future<List<StockSiteItem>> siteItems(String farmId) async =>
       _list(Map<String, dynamic>.from(await _get('/sites/$farmId'))['items']).map(StockSiteItem.fromMap).toList();
 

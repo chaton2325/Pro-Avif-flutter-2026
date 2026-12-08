@@ -5,6 +5,7 @@ import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
+import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_transfer_screens.dart';
 
@@ -203,8 +204,8 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
         const Padding(
           padding: EdgeInsets.only(bottom: 10),
           child: Text(
-            'Seul le matériel non consommable est suivi dans les bâtiments : un vaccin, un médicament ou un '
-            'consommable livré est considéré comme utilisé.',
+            "Tout le matériel livré est suivi dans les bâtiments. Un consommable y reste jusqu'à ce "
+            "qu'on déclare son utilisation (« Utiliser » ou « Tout est utilisé »).",
             style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
           ),
         ),
@@ -518,6 +519,21 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
                 '${stockQty(i.quantity)} ${i.unit}',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: StockColors.tealDark),
               ),
+              if (stockCanUse(isAdmin: widget.isAdmin)) ...[
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: StockColors.tealDark,
+                    side: const BorderSide(color: StockColors.teal),
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () async {
+                    if (await showStockUseSheet(context, i) && mounted) _load();
+                  },
+                  child: const Text('Utiliser', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
             ],
           ),
         ),
@@ -607,7 +623,7 @@ class _InventorySheetState extends State<_InventorySheet> {
   Future<void> _loadItems() async {
     try {
       final all = await StockService.instance.items();
-      if (mounted) setState(() => _items = all.where((i) => !i.consumable).toList());
+      if (mounted) setState(() => _items = all.where((i) => i.isActive).toList());
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
@@ -668,8 +684,8 @@ class _InventorySheetState extends State<_InventorySheet> {
               DropdownButtonFormField<String>(
                 initialValue: _itemId,
                 isExpanded: true,
-                decoration: stockInput('Matériel (non consommable)'),
-                hint: Text((_items ?? []).isEmpty ? 'Aucun matériel non consommable' : 'Choisir'),
+                decoration: stockInput('Matériel'),
+                hint: Text((_items ?? []).isEmpty ? 'Aucun matériel' : 'Choisir'),
                 items: [
                   for (final i in _items ?? <StockItem>[])
                     DropdownMenuItem(value: i.id, child: Text('${i.categoryIcon ?? ''} ${i.name}')),

@@ -1042,6 +1042,7 @@ class StockSiteEntry {
     'transfert_sortie' => 'Transfert vers un bâtiment',
     'transfert_entree' => 'Transfert reçu',
     'retour_magasin' => 'Retour au magasin',
+    'utilisation' => 'Utilisé',
     _ => type,
   };
 

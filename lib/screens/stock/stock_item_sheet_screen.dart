@@ -60,7 +60,7 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
       if (!mounted) return;
       final (item, lots) = r[0] as (StockItem, List<StockLotPlace>);
       final (total, moves) = r[1] as (int, List<StockMovement>);
-      final sites = item.consumable ? <StockSiteItem>[] : await _api.itemSites(widget.itemId);
+      final sites = await _api.itemSites(widget.itemId);
       if (!mounted) return;
       setState(() {
         _sites = sites;
@@ -334,7 +334,7 @@ class _StockItemSheetScreenState extends State<StockItemSheetScreen> {
                         child: Text('Plus aucun lot en stock.', style: TextStyle(color: StockColors.muted)),
                       ),
                     for (final l in _lots) _lotRow(item, l),
-                    if (!item.consumable) ...[
+                    ...[
                       const SizedBox(height: 16),
                       _title('Dans les bâtiments'),
                       if (_sites.isEmpty)

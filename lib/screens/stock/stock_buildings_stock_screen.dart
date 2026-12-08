@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import '../../models/stock.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
+import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
 
 /// « Stock des bâtiments » : combien de chaque matériel il y a dans chaque bâtiment, vu par
 /// bâtiment (ce qu'il a sur place) ou par matériel (où il se trouve, et le total). Lecture
-/// seule. Seul le matériel suivi sur site (non consommable) y figure. Un compte rattaché à des
-/// bâtiments ne voit que les siens (filtre du service).
+/// Tout le matériel livré y figure (consommables compris) ; avec stock.utiliser, un bouton
+/// « Utiliser » déclare ce qui a été utilisé. Un compte rattaché à des bâtiments ne voit que les
+/// siens (filtre du service).
 class StockBuildingsStockScreen extends StatefulWidget {
   const StockBuildingsStockScreen({super.key});
 
@@ -187,8 +189,7 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
             padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
             child: Text(
               _items!.isEmpty
-                  ? "Aucun matériel dans les bâtiments pour le moment.\n"
-                        "(Seul le matériel non consommable est suivi sur place.)"
+                  ? 'Aucun matériel dans les bâtiments pour le moment.'
                   : 'Rien ne correspond à « ${_search.text.trim()} ».',
               textAlign: TextAlign.center,
               style: const TextStyle(color: StockColors.muted, height: 1.4),
@@ -271,6 +272,21 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
             '${stockQty(r.quantity)} ${s.unit}',
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: StockColors.tealDark),
           ),
+          if (stockCanUse()) ...[
+            const SizedBox(width: 8),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: StockColors.tealDark,
+                side: const BorderSide(color: StockColors.teal),
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              onPressed: () async {
+                if (await showStockUseForLots(context, r.lots) && mounted) _load();
+              },
+              child: const Text('Utiliser', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
         ],
       ),
     );
