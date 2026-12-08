@@ -112,6 +112,12 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
   /// ou un compte à qui on a accordé stock.utilisations — même s'il est rattaché à un bâtiment.
   bool get canSeeUsage => isAdmin || can('stock.utilisations');
 
+  /// Travail du magasin central (prévalider, expédier, livrer, valider les besoins) : il porte
+  /// sur TOUS les bâtiments, même si le compte est rattaché à quelques-uns. Sans ça, un
+  /// expéditeur rattaché à 2 bâtiments ne verrait que leurs livraisons.
+  bool get stockCentral =>
+      isAdmin || canAny(['stock.prevalider', 'stock.expedier', 'stock.livrer', 'stock.besoins.valider']);
+
   /// Bâtiments auxquels le compte connecté est rattaché (voir Accès & permissions) : il ne
   /// voit et ne demande que pour ceux-là. null = aucune restriction (super admin, ou compte
   /// rattaché à aucun bâtiment). Tant que les permissions ne sont pas chargées : sa ferme.

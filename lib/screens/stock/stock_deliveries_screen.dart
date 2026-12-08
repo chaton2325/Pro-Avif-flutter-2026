@@ -43,7 +43,11 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Sing
   bool get _canRequest => _canDeliver || PermissionService.instance.can('stock.demander');
 
   /// Compte rattaché à des bâtiments : la liste ne montre que les leurs (filtre du service).
-  bool get _mine => widget.farmId != null || (!widget.isAdmin && PermissionService.instance.attachedFarmIds != null);
+  bool get _mine =>
+      widget.farmId != null ||
+      (!widget.isAdmin &&
+          !PermissionService.instance.stockCentral &&
+          PermissionService.instance.attachedFarmIds != null);
 
   @override
   void initState() {

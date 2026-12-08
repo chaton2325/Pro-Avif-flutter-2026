@@ -29,6 +29,9 @@ class StockService {
   /// (livraisons, transferts, matériel sur site, pastilles) pour qu'il ne voie que les siens.
   String? get _onlyFarms => PermissionService.instance.attachedFarmIds?.join(',');
 
+  /// Livraisons et transferts : tous les bâtiments pour le travail du magasin central.
+  String? get _flowFarms => PermissionService.instance.stockCentral ? null : _onlyFarms;
+
   Map<String, String> get _headers => {'Content-Type': 'application/json', 'X-Actor': _actor};
 
   dynamic _decode(http.Response r) {
@@ -124,7 +127,7 @@ class StockService {
       await _get('/deliveries', {
         if (status != null) 'status': status,
         if (farmId != null) 'farmId': farmId,
-        if (farmId == null && _onlyFarms != null) 'farmIds': _onlyFarms!,
+        if (farmId == null && _flowFarms != null) 'farmIds': _flowFarms!,
         if (gaps) 'gaps': 'true',
         'skip': '$skip',
         'limit': '$limit',
@@ -334,7 +337,7 @@ class StockService {
       await _get('/transfers', {
         if (status != null) 'status': status,
         if (farmId != null) 'farmId': farmId,
-        if (farmId == null && _onlyFarms != null) 'farmIds': _onlyFarms!,
+        if (farmId == null && _flowFarms != null) 'farmIds': _flowFarms!,
         'skip': '$skip',
         'limit': '$limit',
       }),
@@ -651,7 +654,7 @@ class StockService {
   // --- Suivi et alertes (M8) -----------------------------------------------------------------
   /// Ce qui attend quelqu'un (chiffres des cartes de l'accueil).
   Future<Map<String, int>> todo() async => Map<String, dynamic>.from(
-    await _get('/todo', {if (_onlyFarms != null) 'farmIds': _onlyFarms!}),
+    await _get('/todo', {if (_flowFarms != null) 'farmIds': _flowFarms!}),
   ).map((k, v) => MapEntry(k, (v as num).toInt()));
 
   /// Ligne accordée : crée sa livraison « à expédier » vers le bâtiment choisi.
