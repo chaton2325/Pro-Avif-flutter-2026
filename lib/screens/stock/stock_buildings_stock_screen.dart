@@ -6,6 +6,7 @@ import '../../utils/stock_colors.dart';
 import '../../widgets/stock_exit_sheet.dart';
 import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
+import 'stock_exits_history_screen.dart';
 import 'stock_usage_history_screen.dart';
 
 /// « Stock des bâtiments » : combien de chaque matériel il y a dans chaque bâtiment, vu par
@@ -186,8 +187,21 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
             icon: const Icon(Icons.history_rounded),
             label: const Text('Historique de ce qui est déjà utilisé', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
         ],
+        // Chacun voit les sorties de ses bâtiments (tous avec stock.sorties).
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF9B1C1C),
+            side: const BorderSide(color: Color(0xFFE3B4B4)),
+            minimumSize: const Size.fromHeight(44),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockExitsHistoryScreen())),
+          icon: const Icon(Icons.logout_rounded),
+          label: const Text('Historique des sorties', style: TextStyle(fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(height: 12),
         SegmentedButton<bool>(
           segments: const [
             ButtonSegment(value: false, icon: Icon(Icons.home_work_outlined), label: Text('Par bâtiment')),
