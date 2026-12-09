@@ -1621,3 +1621,107 @@ const stockJournalSorts = {
   'action': 'Type d\'action',
   'type': 'Catégorie',
 };
+
+/// Une ligne d'inventaire d'un bâtiment : ce qui a été compté (en stock) pour un article.
+class StockInventoryLine {
+  final String itemId;
+  final String itemName;
+  final String unit;
+  final String categoryIcon;
+  final String? photoFileId;
+  final double systemQuantity; // dans l'appli au moment de la demande
+  final double countedQuantity;
+  final double? currentQuantity; // dans l'appli maintenant (demande en attente)
+  final double? before; // remplacé à la validation
+  final double? variance; // compté − avant (validée)
+
+  StockInventoryLine({
+    required this.itemId,
+    required this.itemName,
+    required this.unit,
+    this.categoryIcon = '📦',
+    this.photoFileId,
+    this.systemQuantity = 0,
+    this.countedQuantity = 0,
+    this.currentQuantity,
+    this.before,
+    this.variance,
+  });
+
+  factory StockInventoryLine.fromMap(Map<String, dynamic> m) => StockInventoryLine(
+    itemId: m['itemId'] as String? ?? '',
+    itemName: m['itemName'] as String? ?? '?',
+    unit: m['unit'] as String? ?? '',
+    categoryIcon: m['categoryIcon'] as String? ?? '📦',
+    photoFileId: m['photoFileId'] as String?,
+    systemQuantity: _d(m['systemQuantity']),
+    countedQuantity: _d(m['countedQuantity']),
+    currentQuantity: m['currentQuantity'] == null ? null : _d(m['currentQuantity']),
+    before: m['before'] == null ? null : _d(m['before']),
+    variance: m['variance'] == null ? null : _d(m['variance']),
+  );
+
+  /// Ce que le compté remplace : avant (validée), sinon la quantité actuelle, sinon à la demande.
+  double get reference => before ?? currentQuantity ?? systemQuantity;
+  double get gap => variance ?? (countedQuantity - reference);
+}
+
+/// Inventaire d'un bâtiment (INV-…) : demandé (stock.inventaire), puis validé ou refusé
+/// (stock.inventaire.valider). Validé : les quantités comptées remplacent le stock du bâtiment.
+class StockInventory {
+  final String id;
+  final String number;
+  final String farmId;
+  final String farmName;
+  final String status; // pending | validated | rejected
+  final List<StockInventoryLine> lines;
+  final String? note;
+  final String? createdBy;
+  final DateTime? createdAt;
+  final String? validatedBy;
+  final DateTime? validatedAt;
+  final String? rejectReason;
+  final String? rejectedBy;
+  final DateTime? rejectedAt;
+
+  StockInventory({
+    required this.id,
+    required this.number,
+    required this.farmId,
+    required this.farmName,
+    required this.status,
+    this.lines = const [],
+    this.note,
+    this.createdBy,
+    this.createdAt,
+    this.validatedBy,
+    this.validatedAt,
+    this.rejectReason,
+    this.rejectedBy,
+    this.rejectedAt,
+  });
+
+  factory StockInventory.fromMap(Map<String, dynamic> m) => StockInventory(
+    id: m['_id'] as String? ?? '',
+    number: m['number'] as String? ?? '',
+    farmId: m['farmId'] as String? ?? '',
+    farmName: m['farmName'] as String? ?? '?',
+    status: m['status'] as String? ?? 'pending',
+    lines: [
+      for (final l in (m['lines'] as List? ?? [])) StockInventoryLine.fromMap(Map<String, dynamic>.from(l as Map)),
+    ],
+    note: m['note'] as String?,
+    createdBy: m['createdBy'] as String?,
+    createdAt: stockDate(m['createdAt']),
+    validatedBy: m['validatedBy'] as String?,
+    validatedAt: stockDate(m['validatedAt']),
+    rejectReason: m['rejectReason'] as String?,
+    rejectedBy: m['rejectedBy'] as String?,
+    rejectedAt: stockDate(m['rejectedAt']),
+  );
+
+  bool get pending => status == 'pending' || status == 'validating';
+  bool get validated => status == 'validated';
+  bool get rejected => status == 'rejected';
+  int get gapsCount => lines.where((l) => l.gap.abs() > 1e-9).length;
+}

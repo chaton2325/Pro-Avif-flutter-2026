@@ -18,6 +18,7 @@ import 'stock_need_edit_screen.dart';
 import 'stock_needs_screen.dart';
 import 'stock_tracking_screen.dart';
 import 'stock_journal_screen.dart';
+import 'stock_inventories_screen.dart';
 import 'stock_fridges_screen.dart';
 import 'stock_receptions_screen.dart';
 
@@ -49,6 +50,10 @@ const _spaces = [
     'stock.batiments',
     'stock.utiliser',
   ], 'BAT'),
+  _StockSpace('Inventaires', 'Compter le matériel déjà dans un bâtiment, valider', Icons.fact_check_outlined, [
+    'stock.inventaire',
+    'stock.inventaire.valider',
+  ], 'INV'),
   _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
     'stock.temperatures',
     'stock.voir',
@@ -97,7 +102,7 @@ const _homeTab = _StockTab('Accueil', Icons.home_outlined, Icons.home_rounded, [
 const _setupTab = _StockTab('Réglages', Icons.tune_outlined, Icons.tune_rounded, ['M1']);
 const _tabs = [
   _homeTab,
-  _StockTab('Stock', Icons.inventory_2_outlined, Icons.inventory_2_rounded, ['M3', 'MAG', 'BAT', 'M6', 'M2']),
+  _StockTab('Stock', Icons.inventory_2_outlined, Icons.inventory_2_rounded, ['M3', 'MAG', 'BAT', 'INV', 'M6', 'M2']),
   _StockTab('Mouvements', Icons.local_shipping_outlined, Icons.local_shipping_rounded, ['M4', 'M5', 'M7']),
   _StockTab('Suivi', Icons.query_stats_outlined, Icons.query_stats_rounded, ['M8', 'USE', 'JRN']),
   _setupTab,
@@ -121,6 +126,8 @@ const stockPermissionKeys = [
   'stock.temperatures',
   'stock.besoins',
   'stock.besoins.valider',
+  'stock.inventaire',
+  'stock.inventaire.valider',
   'stock.suivi',
 ];
 
@@ -191,6 +198,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
       'M6' => [(n('lots_to_check'), 'lot(s) à vérifier')],
       'M7' => [(n('needs_to_validate'), 'à valider'), (n('needs_drafts'), 'brouillon(s)')],
       'M8' => [(n('alerts'), 'alerte(s)')],
+      'INV' => [(n('inventories_to_validate'), 'à valider')],
       _ => const [],
     };
     final total = p.fold<int>(0, (a, e) => a + e.$1);
@@ -224,6 +232,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     'M8' => StockTrackingScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
     'JRN' => const StockJournalScreen(),
+    'INV' => const StockInventoriesScreen(),
     _ => null,
   };
 

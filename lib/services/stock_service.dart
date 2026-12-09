@@ -204,6 +204,54 @@ class StockService {
     return res['number'] as String? ?? '';
   }
 
+  // --- Inventaire des bâtiments ---------------------------------------------------------
+  /// Inventaires, plus récent d'abord. Compte rattaché (sans validation) : ses bâtiments seulement.
+  Future<(int, Map<String, int>, List<StockInventory>)> inventories({
+    String? status,
+    int skip = 0,
+    int limit = 30,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _get('/inventories', {
+        if (status != null) 'status': status,
+        if (_flowFarms != null) 'farmIds': _flowFarms!,
+        'skip': '$skip',
+        'limit': '$limit',
+      }),
+    );
+    return (
+      (res['total'] as num).toInt(),
+      Map<String, dynamic>.from(res['counts']).map((k, v) => MapEntry(k, (v as num).toInt())),
+      _list(res['items']).map(StockInventory.fromMap).toList(),
+    );
+  }
+
+  Future<StockInventory> inventory(String id) async =>
+      StockInventory.fromMap(Map<String, dynamic>.from(await _get('/inventories/$id')));
+
+  /// Demander un inventaire : ce qui a été compté (en stock), article par article.
+  Future<StockInventory> createInventory({
+    required String farmId,
+    required List<({String itemId, double counted})> lines,
+    String? note,
+  }) async => StockInventory.fromMap(
+    Map<String, dynamic>.from(
+      await _post('/inventories', {
+        'farmId': farmId,
+        'lines': [
+          for (final l in lines) {'itemId': l.itemId, 'countedQuantity': l.counted},
+        ],
+        'note': note,
+      }),
+    ),
+  );
+
+  Future<StockInventory> validateInventory(String id) async =>
+      StockInventory.fromMap(Map<String, dynamic>.from(await _post('/inventories/$id/validate', {})));
+
+  Future<StockInventory> rejectInventory(String id, String reason) async =>
+      StockInventory.fromMap(Map<String, dynamic>.from(await _post('/inventories/$id/reject', {'reason': reason})));
+
   /// Réceptionner plusieurs livraisons en une fois (toute une liste des besoins) : tout ou rien.
   Future<void> receiveDeliveries(
     List<({String deliveryId, double quantity, String state, String? note})> lines,

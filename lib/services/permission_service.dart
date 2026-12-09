@@ -116,7 +116,14 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
   /// sur TOUS les bâtiments, même si le compte est rattaché à quelques-uns. Sans ça, un
   /// expéditeur rattaché à 2 bâtiments ne verrait que leurs livraisons.
   bool get stockCentral =>
-      isAdmin || canAny(['stock.besoins.valider', 'stock.envoi_direct', 'stock.expedier', 'stock.livrer']);
+      isAdmin ||
+      canAny([
+        'stock.besoins.valider',
+        'stock.envoi_direct',
+        'stock.expedier',
+        'stock.livrer',
+        'stock.inventaire.valider',
+      ]);
 
   /// Créer une expédition vers un bâtiment sans liste des besoins.
   bool get canCreateShipment => isAdmin || can('stock.envoi_direct');
