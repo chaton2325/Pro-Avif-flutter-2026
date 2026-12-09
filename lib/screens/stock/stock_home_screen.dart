@@ -51,9 +51,10 @@ const _spaces = [
     'stock.utiliser',
     'stock.sortir',
   ], 'BAT'),
-  _StockSpace('Inventaires', 'Compter le matériel déjà dans un bâtiment, valider', Icons.fact_check_outlined, [
+  _StockSpace('Inventaires', 'Inventaire de départ, compter un bâtiment, valider', Icons.fact_check_outlined, [
     'stock.inventaire',
     'stock.inventaire.valider',
+    'stock.livrer',
   ], 'INV'),
   _StockSpace('Frigos', 'Relevés de 22h, température, humidité', Icons.ac_unit_rounded, [
     'stock.temperatures',

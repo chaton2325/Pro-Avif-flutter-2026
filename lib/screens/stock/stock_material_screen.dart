@@ -360,14 +360,13 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
   }
 
   Future<void> _inventory([StockSiteItem? current]) async {
-    final done = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: StockColors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => _InventorySheet(farmId: widget.farmId, farmName: widget.farmName, current: current),
+    final done = await showStockStartInventorySheet(
+      context,
+      farmId: widget.farmId,
+      farmName: widget.farmName,
+      current: current,
     );
-    if (done == true && mounted) {
+    if (done && mounted) {
       stockSnack(context, 'Inventaire enregistré', ok: true);
       _load();
     }
@@ -420,9 +419,10 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
               ),
             ),
           if (widget.canSend)
-            IconButton(
-              tooltip: 'Inventaire de départ',
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
               icon: const Icon(Icons.fact_check_outlined),
+              label: const Text('Inventaire de départ', style: TextStyle(fontWeight: FontWeight.w800)),
               onPressed: () => _inventory(),
             ),
         ],
@@ -606,6 +606,23 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
     );
   }
 }
+
+/// Ouvre l'inventaire de départ d'un bâtiment (stock.livrer) : true s'il a été enregistré.
+/// Aussi depuis l'écran « Inventaires ».
+Future<bool> showStockStartInventorySheet(
+  BuildContext context, {
+  required String farmId,
+  required String farmName,
+  StockSiteItem? current,
+}) async =>
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: StockColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => _InventorySheet(farmId: farmId, farmName: farmName, current: current),
+    ) ==
+    true;
 
 /// Inventaire de départ d'un article dans un bâtiment : la quantité saisie REMPLACE celle
 /// enregistrée (l'ancienne valeur reste dans le journal).

@@ -8,11 +8,15 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
+import 'stock_material_screen.dart' show showStockStartInventorySheet;
 
 const _red = Color(0xFF9B1C1C);
 const _blue = Color(0xFF1E5A96);
 
 bool get _canRequest => PermissionService.instance.isAdmin || PermissionService.instance.can('stock.inventaire');
+
+/// Inventaire de départ (direct, sans validation) : stock.livrer.
+bool get _canStart => PermissionService.instance.isAdmin || PermissionService.instance.can('stock.livrer');
 bool get _canValidate =>
     PermissionService.instance.isAdmin || PermissionService.instance.can('stock.inventaire.valider');
 
@@ -105,6 +109,38 @@ class _StockInventoriesScreenState extends State<StockInventoriesScreen> with Si
     }
   }
 
+  /// Inventaire de départ : choisir le bâtiment, puis saisir un produit (appliqué tout de suite).
+  Future<void> _start() async {
+    final List<Farm> farms;
+    try {
+      final all = (await runBlocking(context, () => MongoService().getFarms())).where((f) => f.id != null).toList();
+      farms =
+          (PermissionService.instance.stockCentral ? all : PermissionService.instance.visibleFarms(all, (f) => f.id))
+            ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+      return;
+    }
+    if (!mounted) return;
+    final farm = await showDialog<Farm>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Inventaire de départ de…'),
+        children: [
+          for (final f in farms)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, f),
+              child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(f.name)),
+            ),
+        ],
+      ),
+    );
+    if (farm == null || !mounted) return;
+    if (await showStockStartInventorySheet(context, farmId: farm.id!, farmName: farm.name) && mounted) {
+      stockSnack(context, 'Inventaire de départ de ${farm.name} enregistré', ok: true);
+    }
+  }
+
   Future<void> _open(StockInventory i) async {
     final changed = await Navigator.push<bool>(
       context,
@@ -170,7 +206,7 @@ class _StockInventoriesScreenState extends State<StockInventoriesScreen> with Si
       color: StockColors.teal,
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 160),
         children: [
           if (key == 'pending' && _canValidate && items.isNotEmpty)
             const Padding(
@@ -251,13 +287,31 @@ class _StockInventoriesScreenState extends State<StockInventoriesScreen> with Si
           : _items.isEmpty
           ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
           : TabBarView(controller: _tabs, children: [for (final k in _keys) _list(k)]),
-      floatingActionButton: _canRequest
-          ? FloatingActionButton.extended(
-              backgroundColor: StockColors.teal,
-              foregroundColor: Colors.white,
-              onPressed: _new,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Demander un inventaire', style: TextStyle(fontWeight: FontWeight.w800)),
+      floatingActionButton: _canRequest || _canStart
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (_canStart)
+                  FloatingActionButton.extended(
+                    heroTag: 'start-inventory',
+                    backgroundColor: Colors.white,
+                    foregroundColor: StockColors.tealDark,
+                    onPressed: _start,
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: const Text('Inventaire de départ', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                if (_canStart && _canRequest) const SizedBox(height: 10),
+                if (_canRequest)
+                  FloatingActionButton.extended(
+                    heroTag: 'request-inventory',
+                    backgroundColor: StockColors.teal,
+                    foregroundColor: Colors.white,
+                    onPressed: _new,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Demander un inventaire', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+              ],
             )
           : null,
     );
