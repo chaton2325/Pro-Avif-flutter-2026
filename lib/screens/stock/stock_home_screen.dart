@@ -57,8 +57,9 @@ const _spaces = [
     'stock.receptionner',
     'stock.valider_reception',
   ], 'M2'),
-  _StockSpace('Livraisons', 'À expédier, en route, réception', Icons.local_shipping_outlined, [
+  _StockSpace('Livraisons', 'Créer, expédier, en route, réception', Icons.local_shipping_outlined, [
     'stock.besoins.valider',
+    'stock.envoi_direct',
     'stock.livrer',
     'stock.expedier',
     'stock.recevoir',
@@ -111,6 +112,7 @@ const stockPermissionKeys = [
   'stock.valider_reception',
   'stock.deplacer',
   'stock.livrer',
+  'stock.envoi_direct',
   'stock.expedier',
   'stock.recevoir',
   'stock.utiliser',
@@ -504,7 +506,13 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
   /// montrent que les demandes de son bâtiment.
   String? get _requestsOnlyFarmId {
     if (widget.isAdmin ||
-        _perms.canAny(['stock.besoins.valider', 'stock.livrer', 'stock.expedier', 'stock.recevoir'])) {
+        _perms.canAny([
+          'stock.besoins.valider',
+          'stock.envoi_direct',
+          'stock.livrer',
+          'stock.expedier',
+          'stock.recevoir',
+        ])) {
       return null;
     }
     return _ownFarmId;

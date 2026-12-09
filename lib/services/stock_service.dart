@@ -185,6 +185,25 @@ class StockService {
     ),
   );
 
+  /// Créer une expédition vers un bâtiment sans liste des besoins (stock.envoi_direct) : elle
+  /// attend « À expédier ». Renvoie son numéro (EV-…).
+  Future<String> createShipment({
+    required String farmId,
+    required List<({String itemId, double quantity})> lines,
+    String? note,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _post('/deliveries/direct', {
+        'farmId': farmId,
+        'lines': [
+          for (final l in lines) {'itemId': l.itemId, 'quantity': l.quantity},
+        ],
+        'note': note,
+      }),
+    );
+    return res['number'] as String? ?? '';
+  }
+
   /// Réceptionner plusieurs livraisons en une fois (toute une liste des besoins) : tout ou rien.
   Future<void> receiveDeliveries(
     List<({String deliveryId, double quantity, String state, String? note})> lines,

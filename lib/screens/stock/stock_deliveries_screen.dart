@@ -10,11 +10,13 @@ import 'stock_delivery_detail_screen.dart';
 import 'stock_lot_chooser.dart';
 import 'stock_need_receive_screen.dart';
 import 'stock_settings_screen.dart' show showStockDriverSheet;
+import 'stock_shipment_new_screen.dart';
 
-/// Livraisons aux bâtiments (maquette écrans 09 et 24) : À EXPÉDIER (demandes, y compris celles
-/// des listes des besoins validées — l'expéditeur, stock.expedier, choisit lot et chauffeur),
-/// EN ROUTE (le bâtiment confirme l'arrivée — stock.recevoir), REÇUES, ÉCARTS et ANNULÉES.
-/// stock.livrer crée les demandes et corrige une erreur par un retour.
+/// Livraisons aux bâtiments (maquette écrans 09 et 24) : À EXPÉDIER (listes des besoins validées
+/// et expéditions créées sans liste — stock.envoi_direct, bouton « Créer une expédition ») ;
+/// l'expéditeur (stock.expedier) les valide : lots et chauffeur, sortie du stock. EN ROUTE (le
+/// bâtiment confirme l'arrivée — stock.recevoir), REÇUES, ÉCARTS et ANNULÉES.
+/// stock.livrer corrige une erreur par un retour.
 class StockDeliveriesScreen extends StatefulWidget {
   final bool isAdmin;
   final String? farmId; // « Mes demandes » : seulement ce bâtiment
@@ -43,6 +45,15 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
   bool get _canDeliver => widget.isAdmin || PermissionService.instance.can('stock.livrer');
   bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
   bool get _canShip => widget.isAdmin || PermissionService.instance.can('stock.expedier');
+  bool get _canCreate => widget.farmId == null && PermissionService.instance.canCreateShipment;
+
+  Future<void> _create() async {
+    final done = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const StockShipmentNewScreen()));
+    if (done == true && mounted) {
+      _tabs.animateTo(0);
+      _loadAll();
+    }
+  }
 
   /// Compte rattaché à des bâtiments : la liste ne montre que les leurs (filtre du service).
   bool get _mine =>
@@ -228,7 +239,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
                         TextSpan(
                           children: [
                             TextSpan(
-                              text: 'Besoins $needNumber',
+                              text: stockGroupLabel(needNumber),
                               style: const TextStyle(fontWeight: FontWeight.w800),
                             ),
                             TextSpan(
@@ -290,7 +301,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
                   child: Text(
                     receive
                         ? (_canReceive ? 'Réceptionner toute la liste ›' : 'Voir ›')
-                        : (_canShip ? 'Ouvrir pour expédier ›' : 'Voir la liste ›'),
+                        : (_canShip ? 'Ouvrir pour valider l\'expédition ›' : 'Voir ›'),
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: blue),
                   ),
                 ),
@@ -364,14 +375,23 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
           : _items.isEmpty
           ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
           : TabBarView(controller: _tabs, children: [for (final k in _tabsKeys) _list(k)]),
+      floatingActionButton: _canCreate
+          ? FloatingActionButton.extended(
+              backgroundColor: StockColors.teal,
+              foregroundColor: Colors.white,
+              onPressed: _create,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Créer une expédition', style: TextStyle(fontWeight: FontWeight.w800)),
+            )
+          : null,
     );
   }
 
   Widget _list(String key) {
     final items = _items[key] ?? [];
     final empty = switch (key) {
-      'pending' => 'Aucune demande prévalidée à expédier.',
-      'cancelled,refused' => 'Aucune demande annulée ou refusée.',
+      'pending' => 'Rien à expédier.',
+      'cancelled,refused' => 'Aucune livraison annulée ou refusée.',
       'in_transit' => 'Aucune livraison en route.',
       'received' => 'Aucune livraison reçue.',
       _ => 'Aucun écart entre envoyé et reçu.',
@@ -386,7 +406,8 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
             const Padding(
               padding: EdgeInsets.only(bottom: 10),
               child: Text(
-                'Touchez une demande prévalidée pour choisir le lot et le chauffeur, puis valider l\'expédition.',
+                'Touchez une liste des besoins ou une expédition pour choisir les lots et le chauffeur, puis valider '
+                'l\'expédition : le matériel sort alors du stock.',
                 style: TextStyle(fontSize: 12.5, color: StockColors.muted, height: 1.35),
               ),
             ),
@@ -407,8 +428,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
                 style: const TextStyle(color: StockColors.muted),
               ),
             ),
-          // Une carte par demande : les matériels d'une même demande (DM-…) ensemble ; à expédier,
-          // ceux d'une même liste des besoins ensemble.
+          // Une carte par liste des besoins (BS-…) ou par expédition créée (EV-…).
           for (final g in _group(items, byNeed: key == 'pending' || key == 'in_transit', byFarm: key == 'in_transit'))
             _groupCard(g, key),
           if (items.length < (_totals[key] ?? 0))
@@ -433,6 +453,9 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
 
 /// Carte d'une livraison (maquette écran 09) : article → bâtiment, lot, lieu, date, chauffeur,
 /// quantité et état (EN ROUTE / REÇU / ÉCART).
+/// « Besoins BS-… » ou « Expédition EV-… » (créée sans liste des besoins).
+String stockGroupLabel(String number) => number.startsWith('EV-') ? 'Expédition $number' : 'Besoins $number';
+
 (String, Color, Color) stockDeliveryStatus(StockDelivery d) => d.toPrevalidate
     ? ('À PRÉVALIDER', const Color(0xFFF3ECFB), const Color(0xFF6A3FA0))
     : d.pending
@@ -482,7 +505,7 @@ Widget stockDeliveryCard(StockDelivery d, {VoidCallback? onTap}) {
                       [
                         if (lot != null) lot,
                         if (d.shipped) '${d.fromFridge ? '❄ ' : ''}${d.fromLocationName}',
-                        if (d.needNumber != null) 'besoins ${d.needNumber}',
+                        if (d.needNumber != null) stockGroupLabel(d.needNumber!).toLowerCase(),
                         if (d.createdAt != null) DateFormat('dd/MM').format(d.createdAt!),
                         if (d.driverName != null) '🚚 ${d.driverName}',
                       ].join(' · '),
@@ -724,7 +747,10 @@ class _NeedShipScreenState extends State<_NeedShipScreen> {
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Besoins ${widget.needNumber}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+              Text(
+                stockGroupLabel(widget.needNumber),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+              ),
               const Text('Expédition de la demande', style: TextStyle(fontSize: 12, color: Colors.white70)),
             ],
           ),

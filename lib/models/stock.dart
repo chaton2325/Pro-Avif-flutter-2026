@@ -888,6 +888,9 @@ class StockDelivery {
   }) : requestedQuantity = requestedQuantity ?? quantity;
 
   bool get inTransit => status == 'in_transit';
+
+  /// Expédition créée sans liste des besoins (numéro EV-…), sinon liste des besoins (BS-…).
+  bool get isDirect => needNumber?.startsWith('EV-') ?? false;
   bool get toPrevalidate => status == 'to_prevalidate';
   bool get pending => status == 'pending';
   bool get refused => status == 'refused';
