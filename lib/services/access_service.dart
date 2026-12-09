@@ -47,6 +47,15 @@ class AccessService {
   Future<dynamic> _put(String path, Object body) async =>
       _decode(await http.put(Uri.parse('$_base$path'), headers: _headers, body: jsonEncode(body)));
   Future<dynamic> _delete(String path) async => _decode(await http.delete(Uri.parse('$_base$path'), headers: _headers));
+  Future<dynamic> _patch(String path, Object body) async =>
+      _decode(await http.patch(Uri.parse('$_base$path'), headers: _headers, body: jsonEncode(body)));
+
+  /// Désactiver (connexion bloquée, tout est gardé) ou réactiver un compte.
+  Future<void> setAccountActive(AccessAccount a, bool active) async =>
+      _patch('/accounts/${a.accountType}/${a.id}/active', {'active': active});
+
+  /// Supprimer un compte (avec ses rôles et exceptions ; ses saisies restent).
+  Future<void> deleteAccount(AccessAccount a) async => _delete('/accounts/${a.accountType}/${a.id}');
 
   // --- Catalogue & rôles ---
   Future<AccessCatalog> catalog() async => AccessCatalog.fromMap(Map<String, dynamic>.from(await _get('/catalog')));

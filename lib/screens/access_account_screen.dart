@@ -38,6 +38,73 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
   EffectiveAccess? _effective;
 
   AccessAccount get _acc => widget.account;
+  late bool _active = widget.account.isActive;
+
+  /// Désactiver (il ne peut plus se connecter) ou réactiver le compte.
+  Future<void> _toggleActive() async {
+    final off = _active;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(off ? 'Désactiver « ${_acc.name} » ?' : 'Réactiver « ${_acc.name} » ?'),
+        content: Text(
+          off
+              ? "${_acc.name} ne pourra plus se connecter. Ses rôles, ses permissions et tout ce qu'il a saisi "
+                    'sont gardés : vous pourrez le réactiver à tout moment.'
+              : '${_acc.name} pourra de nouveau se connecter, avec ses rôles et permissions actuels.',
+        ),
+        actions: [
+          TextButton(onPressed: () => popOnce(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: off ? AccessColors.revokeFg : AccessColors.violet),
+            onPressed: () => popOnce(ctx, true),
+            child: Text(off ? 'Désactiver' : 'Réactiver'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await runBlocking(context, () => _api.setAccountActive(_acc, !off));
+      if (!mounted) return;
+      setState(() => _active = !off);
+      accessSnack(context, off ? 'Compte désactivé : connexion bloquée' : 'Compte réactivé');
+    } catch (e) {
+      if (mounted) accessSnack(context, e.toString(), error: true);
+    }
+  }
+
+  /// Supprimer le compte (définitif).
+  Future<void> _deleteAccount() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Supprimer « ${_acc.name} » ?'),
+        content: const Text(
+          "Le compte, ses rôles et ses exceptions sont supprimés DÉFINITIVEMENT. Ce qu'il a saisi "
+          '(rapports, mouvements…) reste, avec son nom.\n\n'
+          "Pour couper l'accès sans rien perdre, préférez « Désactiver ».",
+        ),
+        actions: [
+          TextButton(onPressed: () => popOnce(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AccessColors.revokeFg),
+            onPressed: () => popOnce(ctx, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await runBlocking(context, () => _api.deleteAccount(_acc));
+      if (!mounted) return;
+      accessSnack(context, 'Compte « ${_acc.name} » supprimé');
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) accessSnack(context, e.toString(), error: true);
+    }
+  }
 
   @override
   void initState() {
@@ -447,6 +514,32 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
         surfaceTintColor: Colors.white,
         foregroundColor: AccessColors.ink,
         title: const Text('Compte', style: TextStyle(fontSize: 15, color: AccessColors.muted)),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Désactiver / supprimer',
+            onSelected: (v) => v == 'active' ? _toggleActive() : _deleteAccount(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'active',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(_active ? Icons.block_rounded : Icons.check_circle_outline_rounded),
+                  title: Text(_active ? 'Désactiver le compte' : 'Réactiver le compte'),
+                  subtitle: Text(_active ? 'Il ne peut plus se connecter' : 'Il peut de nouveau se connecter'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'delete',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.delete_outline_rounded, color: AccessColors.revokeFg),
+                  title: Text('Supprimer le compte', style: TextStyle(color: AccessColors.revokeFg)),
+                  subtitle: Text('Définitif'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: AccessColors.violet))
@@ -516,15 +609,15 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: _acc.isActive ? AccessColors.violetTint : const Color(0xFFF0F2EF),
+            color: _active ? AccessColors.violetTint : const Color(0xFFF0F2EF),
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text(
-            _acc.isActive ? 'Actif' : 'Désactivé',
+            _active ? 'Actif' : 'Désactivé',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: _acc.isActive ? AccessColors.violetDark : AccessColors.muted,
+              color: _active ? AccessColors.violetDark : AccessColors.muted,
             ),
           ),
         ),
