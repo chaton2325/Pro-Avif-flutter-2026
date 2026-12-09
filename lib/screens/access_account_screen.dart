@@ -514,32 +514,6 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
         surfaceTintColor: Colors.white,
         foregroundColor: AccessColors.ink,
         title: const Text('Compte', style: TextStyle(fontSize: 15, color: AccessColors.muted)),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'Désactiver / supprimer',
-            onSelected: (v) => v == 'active' ? _toggleActive() : _deleteAccount(),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'active',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(_active ? Icons.block_rounded : Icons.check_circle_outline_rounded),
-                  title: Text(_active ? 'Désactiver le compte' : 'Réactiver le compte'),
-                  subtitle: Text(_active ? 'Il ne peut plus se connecter' : 'Il peut de nouveau se connecter'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'delete',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.delete_outline_rounded, color: AccessColors.revokeFg),
-                  title: Text('Supprimer le compte', style: TextStyle(color: AccessColors.revokeFg)),
-                  subtitle: Text('Définitif'),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: AccessColors.violet))
@@ -572,6 +546,50 @@ class _AccessAccountScreenState extends State<AccessAccountScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+      // En bas, à portée du pouce : désactiver / réactiver, supprimer.
+      bottomNavigationBar: _loading
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: Color(0xFFE6E8E3))),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          foregroundColor: _active ? AccessColors.ink : AccessColors.violetDark,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: _toggleActive,
+                        icon: Icon(_active ? Icons.block_rounded : Icons.check_circle_outline_rounded),
+                        label: Text(
+                          _active ? 'Désactiver' : 'Réactiver',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          backgroundColor: AccessColors.revokeFg,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: _deleteAccount,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: const Text('Supprimer', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
     );
