@@ -1174,7 +1174,13 @@ class StockTransfer {
   final double quantity;
   final String? driverName;
   final String? reason;
-  final String status; // in_transit | received
+  final String status; // pending (à expédier) | in_transit | received | rejected
+  final String? groupId; // lignes créées ensemble : elles partent ou sont refusées ensemble
+  final String? shippedBy;
+  final DateTime? shippedAt;
+  final String? rejectedBy;
+  final DateTime? rejectedAt;
+  final String? rejectedNote;
   final String createdBy;
   final DateTime? createdAt;
   final double? receivedQuantity;
@@ -1201,6 +1207,12 @@ class StockTransfer {
     this.driverName,
     this.reason,
     required this.status,
+    this.groupId,
+    this.shippedBy,
+    this.shippedAt,
+    this.rejectedBy,
+    this.rejectedAt,
+    this.rejectedNote,
     this.createdBy = '',
     this.createdAt,
     this.receivedQuantity,
@@ -1213,10 +1225,14 @@ class StockTransfer {
 
   bool get toStore => kind == 'to_store';
   bool get inTransit => status == 'in_transit';
+  bool get isPending => status == 'pending' || status == 'shipping';
+  bool get isRejected => status == 'rejected';
   String get destination => toStore ? (toLocationName ?? '?') : (toFarmName ?? '?');
 
   factory StockTransfer.fromMap(Map<String, dynamic> m) {
     final r = m['received'] == null ? null : Map<String, dynamic>.from(m['received']);
+    final sh = m['shipped'] == null ? null : Map<String, dynamic>.from(m['shipped']);
+    final rj = m['rejected'] == null ? null : Map<String, dynamic>.from(m['rejected']);
     return StockTransfer(
       id: m['_id'] as String,
       number: m['number'] as String? ?? '?',
@@ -1234,6 +1250,12 @@ class StockTransfer {
       driverName: m['driverName'] as String?,
       reason: m['reason'] as String?,
       status: m['status'] as String? ?? 'in_transit',
+      groupId: m['groupId'] as String?,
+      shippedBy: sh?['by'] as String?,
+      shippedAt: sh == null ? null : stockDate(sh['at']),
+      rejectedBy: rj?['by'] as String?,
+      rejectedAt: rj == null ? null : stockDate(rj['at']),
+      rejectedNote: rj?['note'] as String?,
       createdBy: m['createdBy'] as String? ?? '',
       createdAt: stockDate(m['createdAt']),
       receivedQuantity: r == null ? null : _d(r['quantity']),

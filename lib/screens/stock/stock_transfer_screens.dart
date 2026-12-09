@@ -12,7 +12,11 @@ import 'stock_settings_screen.dart' show showStockDriverSheet;
 
 /// Carte d'un transfert : article, départ → destination, chauffeur, état.
 Widget stockTransferCard(StockTransfer t, {VoidCallback? onTap}) {
-  final (tag, bg, fg) = t.inTransit
+  final (tag, bg, fg) = t.isPending
+      ? ('À EXPÉDIER', const Color(0xFFE8F0FE), const Color(0xFF1A56DB))
+      : t.isRejected
+      ? ('REFUSÉ', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
+      : t.inTransit
       ? ('EN ROUTE', StockColors.warnTint, StockColors.warn)
       : t.gap > 0
       ? ('ÉCART', const Color(0xFFFBE9E9), const Color(0xFF9B1C1C))
@@ -220,15 +224,17 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
         : _farms!.firstWhere((f) => f.id == _toFarmId).name;
     final ok = await stockConfirm(
       context,
-      title: _toStore ? 'Valider ce retour ?' : 'Valider ce transfert ?',
+      title: _toStore ? 'Valider ce retour ?' : 'Créer ce transfert ?',
       lines: [
         'Êtes-vous sûr de vouloir envoyer de $from vers $to :',
         for (final l in _lines)
           '• ${stockQty(l.quantity!)} ${l.what.unit} de ${l.what.itemName}'
               '${l.what.noLot ? '' : ' (lot ${l.what.lotNumber})'}',
-        'Le matériel quitte $from tout de suite.',
+        _toStore
+            ? 'Le matériel quitte $from tout de suite.'
+            : "Le transfert sera « À expédier » : le matériel quittera $from quand l'expédition sera validée.",
       ],
-      confirm: 'Oui, envoyer',
+      confirm: _toStore ? 'Oui, envoyer' : 'Oui, créer',
     );
     if (!ok || !mounted) return;
     try {
@@ -481,7 +487,10 @@ class _StockTransferDetailScreenState extends State<StockTransferDetailScreen> {
   final _note = TextEditingController();
   String _state = 'bon';
   StockTransfer? _t;
+  List<StockTransfer>? _group; // « À expédier » : ce qui part avec lui
   bool _changed = false;
+
+  bool get _canShip => PermissionService.instance.isAdmin || PermissionService.instance.can('stock.expedier');
   String? _error;
 
   @override
@@ -500,15 +509,159 @@ class _StockTransferDetailScreenState extends State<StockTransferDetailScreen> {
   Future<void> _load() async {
     try {
       final t = await _api.transfer(widget.transferId);
+      final group = t.isPending ? await _api.transferGroup(widget.transferId) : null;
       if (!mounted) return;
       setState(() {
         _t = t;
+        _group = group;
         _qty.text = stockQty(t.quantity);
         _error = null;
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  Future<void> _ship(StockTransfer t, List<StockTransfer> group) async {
+    final ok = await stockConfirm(
+      context,
+      title: "Valider l'expédition ?",
+      lines: [
+        'De ${t.fromFarmName} vers ${t.destination} :',
+        for (final g in group)
+          '• ${stockQty(g.quantity)} ${g.unit} de ${g.itemName}'
+              '${g.lotNumber == 'SANS-LOT' ? '' : ' (lot ${g.lotNumber})'}',
+        'Le matériel quitte ${t.fromFarmName} et part « En route ».',
+      ],
+      confirm: 'Oui, expédier',
+    );
+    if (!ok || !mounted) return;
+    try {
+      await runBlocking(context, () => _api.shipTransfer(t.id));
+      if (!mounted) return;
+      _changed = true;
+      stockSnack(context, 'Expédition validée : en route vers ${t.destination}', ok: true);
+      await _load();
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  Future<void> _reject(StockTransfer t, List<StockTransfer> group) async {
+    final reason = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(group.length > 1 ? 'Refuser ces ${group.length} transferts ?' : 'Refuser ${t.number} ?'),
+        content: TextField(
+          controller: reason,
+          autofocus: true,
+          maxLines: 2,
+          decoration: stockInput('Motif (obligatoire)', hint: 'ex. pas de chauffeur, matériel nécessaire ici…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF9B1C1C)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Refuser'),
+          ),
+        ],
+      ),
+    );
+    final text = reason.text.trim();
+    reason.dispose();
+    if (go != true || !mounted) return;
+    if (text.isEmpty) return stockSnack(context, 'Le motif est obligatoire');
+    try {
+      await runBlocking(context, () => _api.rejectTransfer(t.id, text));
+      if (!mounted) return;
+      _changed = true;
+      stockSnack(context, 'Transfert refusé : rien n\'a bougé', ok: true);
+      await _load();
+    } catch (e) {
+      if (mounted) stockSnack(context, e.toString());
+    }
+  }
+
+  Widget _pendingBlock(StockTransfer t) {
+    final group = _group ?? [t];
+    return _box(
+      color: const Color(0xFFE8F0FE),
+      border: const Color(0xFFB6CCF5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'À expédier',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF1A56DB)),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            group.length > 1
+                ? "Ces ${group.length} matériels partent ensemble. Rien n'a encore quitté ${t.fromFarmName} :"
+                : "Rien n'a encore quitté ${t.fromFarmName}.",
+            style: const TextStyle(fontSize: 13, color: StockColors.muted),
+          ),
+          if (group.length > 1)
+            for (final g in group)
+              Text(
+                '• ${g.number} · ${stockQty(g.quantity)} ${g.unit} ${g.itemName}'
+                '${g.lotNumber == 'SANS-LOT' ? '' : ' (lot ${g.lotNumber})'}',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+          const SizedBox(height: 12),
+          if (_canShip) ...[
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: StockColors.teal,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () => _ship(t, group),
+              icon: const Icon(Icons.local_shipping_outlined),
+              label: Text(group.length > 1 ? "Valider l'expédition (${group.length})" : "Valider l'expédition"),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF9B1C1C),
+                side: const BorderSide(color: Color(0xFFE3B4B4)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () => _reject(t, group),
+              icon: const Icon(Icons.close_rounded),
+              label: const Text('Refuser'),
+            ),
+          ] else
+            const Text(
+              "En attente de la validation de l'expédition (permission « Expédition : valider »).",
+              style: TextStyle(fontSize: 13, color: StockColors.muted),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rejectedBlock(StockTransfer t) {
+    final fmt = DateFormat("dd/MM/yyyy 'à' HH:mm");
+    return _box(
+      color: const Color(0xFFFBE9E9),
+      border: const Color(0xFFF0C4C4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            "Refusé : rien n'a bougé",
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF9B1C1C)),
+          ),
+          const SizedBox(height: 8),
+          _line('Par', '${t.rejectedBy ?? '?'}${t.rejectedAt == null ? '' : ' le ${fmt.format(t.rejectedAt!)}'}'),
+          if (t.rejectedNote != null) _line('Motif', t.rejectedNote!),
+        ],
+      ),
+    );
   }
 
   double? get _received => double.tryParse(_qty.text.trim().replaceAll(',', '.'));
@@ -622,13 +775,22 @@ class _StockTransferDetailScreenState extends State<StockTransferDetailScreen> {
                         _line('Depuis', t.fromFarmName),
                         _line('Vers', '${t.toStore ? '🏬 ' : ''}${t.destination}'),
                         _line('Chauffeur', t.driverName ?? '—'),
-                        _line('Parti', '${t.createdAt == null ? '' : fmt.format(t.createdAt!)} par ${t.createdBy}'),
+                        _line(
+                          t.toStore ? 'Parti' : 'Créé',
+                          '${t.createdAt == null ? '' : fmt.format(t.createdAt!)} par ${t.createdBy}',
+                        ),
+                        if (!t.toStore && t.shippedAt != null)
+                          _line('Parti', '${fmt.format(t.shippedAt!)} par ${t.shippedBy ?? '?'}'),
                         if (t.reason != null) _line('Motif', t.reason!),
                       ],
                     ),
                   ),
                   const SizedBox(height: 14),
-                  if (!t.inTransit)
+                  if (t.isPending)
+                    _pendingBlock(t)
+                  else if (t.isRejected)
+                    _rejectedBlock(t)
+                  else if (!t.inTransit)
                     _receivedBlock(t)
                   else if (widget.canReceive)
                     _receiveForm(t)

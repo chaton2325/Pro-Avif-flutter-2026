@@ -495,6 +495,22 @@ class StockService {
     ),
   );
 
+  /// Ce qui part avec ce transfert s'il est « À expédier » (lui compris).
+  Future<List<StockTransfer>> transferGroup(String id) async => [
+    for (final m in await _get('/transfers/$id/group') as List) StockTransfer.fromMap(Map<String, dynamic>.from(m)),
+  ];
+
+  /// Valider l'expédition d'un transfert entre bâtiments (stock.expedier) : tout le groupe part.
+  Future<List<StockTransfer>> shipTransfer(String id) async => [
+    for (final m in await _post('/transfers/$id/ship', {}) as List) StockTransfer.fromMap(Map<String, dynamic>.from(m)),
+  ];
+
+  /// Refuser l'expédition (tout le groupe) : rien ne bouge ; motif obligatoire.
+  Future<List<StockTransfer>> rejectTransfer(String id, String note) async => [
+    for (final m in await _post('/transfers/$id/reject', {'note': note}) as List)
+      StockTransfer.fromMap(Map<String, dynamic>.from(m)),
+  ];
+
   Future<StockTransfer> receiveTransfer(
     String id, {
     required double quantity,

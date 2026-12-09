@@ -28,13 +28,15 @@ class StockMaterialScreen extends StatefulWidget {
 class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTickerProviderStateMixin {
   static const _page = 30;
   final _api = StockService.instance;
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final TabController _tabs = TabController(length: 4, vsync: this);
   List<StockSite>? _sites;
   final Map<String, List<StockTransfer>> _transfers = {};
   final Map<String, int> _totals = {};
   Map<String, int> _counts = {};
   final Set<String> _loadingMore = {};
   String? _error;
+
+  static const _done = 'received,rejected'; // onglet « Terminés » : reçus et refusés
 
   bool get _canSend => widget.isAdmin || PermissionService.instance.can('stock.livrer');
   bool get _canReceive => widget.isAdmin || PermissionService.instance.can('stock.recevoir');
@@ -55,13 +57,14 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
     try {
       final r = await Future.wait([
         _api.sites(),
+        _api.transfers(status: 'pending', limit: _page),
         _api.transfers(status: 'in_transit', limit: _page),
-        _api.transfers(status: 'received', limit: _page),
+        _api.transfers(status: _done, limit: _page),
       ]);
       if (!mounted) return;
       setState(() {
         _sites = r[0] as List<StockSite>;
-        for (final (i, s) in [(1, 'in_transit'), (2, 'received')]) {
+        for (final (i, s) in [(1, 'pending'), (2, 'in_transit'), (3, _done)]) {
           final (total, counts, items) = r[i] as (int, Map<String, int>, List<StockTransfer>);
           _transfers[s] = items;
           _totals[s] = total;
@@ -108,11 +111,11 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
     stockSnack(
       context,
       sent.length == 1
-          ? '${sent.first.number} en route vers ${sent.first.destination}'
-          : '${sent.length} mouvements en route vers ${sent.first.destination}',
+          ? '${sent.first.number} ${sent.first.isPending ? 'à expédier' : 'en route'} vers ${sent.first.destination}'
+          : '${sent.length} mouvements ${sent.first.isPending ? 'à expédier' : 'en route'} vers ${sent.first.destination}',
       ok: true,
     );
-    _tabs.animateTo(1);
+    _tabs.animateTo(sent.first.isPending ? 1 : 2);
     _load();
   }
 
@@ -157,6 +160,8 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
           ],
         ),
         bottom: TabBar(
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           controller: _tabs,
           indicatorColor: Colors.white,
           labelColor: Colors.white,
@@ -164,8 +169,13 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
           labelStyle: const TextStyle(fontWeight: FontWeight.w700),
           tabs: [
             const Tab(text: 'Bâtiments'),
+            Tab(text: tab('À expédier', 'pending')),
             Tab(text: tab('En route', 'in_transit')),
-            Tab(text: tab('Reçus', 'received')),
+            Tab(
+              text: _counts['received'] == null
+                  ? 'Terminés'
+                  : 'Terminés (${(_counts['received'] ?? 0) + (_counts['rejected'] ?? 0)})',
+            ),
           ],
         ),
       ),
@@ -193,7 +203,7 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
           ? const Center(child: CircularProgressIndicator(color: StockColors.teal))
           : TabBarView(
               controller: _tabs,
-              children: [_sitesTab(), _transfersTab('in_transit'), _transfersTab('received')],
+              children: [_sitesTab(), _transfersTab('pending'), _transfersTab('in_transit'), _transfersTab(_done)],
             ),
     );
   }
@@ -263,7 +273,11 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
             Padding(
               padding: const EdgeInsets.only(top: 60),
               child: Text(
-                status == 'in_transit' ? 'Aucun matériel en route.' : 'Aucun transfert reçu.',
+                switch (status) {
+                  'pending' => 'Aucun transfert à expédier.',
+                  'in_transit' => 'Aucun matériel en route.',
+                  _ => 'Aucun transfert reçu ou refusé.',
+                },
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: StockColors.muted),
               ),

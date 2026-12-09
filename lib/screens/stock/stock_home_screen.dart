@@ -74,6 +74,7 @@ const _spaces = [
   ], 'M4'),
   _StockSpace('Matériel', 'Dans les bâtiments, retours et transferts', Icons.swap_horiz_rounded, [
     'stock.livrer',
+    'stock.expedier',
     'stock.recevoir',
   ], 'M5'),
   _StockSpace('Besoins', 'Liste des besoins, validation direction', Icons.checklist_rounded, [
@@ -203,7 +204,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     final List<(int, String)> p = switch (s.module) {
       'M2' => [(n('receptions_to_validate'), 'à valider')],
       'M4' => [(n('deliveries_to_ship'), 'à expédier'), (n('deliveries_in_transit'), 'en route')],
-      'M5' => [(n('transfers_in_transit'), 'en route')],
+      'M5' => [(n('transfers_to_ship'), 'à expédier'), (n('transfers_in_transit'), 'en route')],
       'M6' => [(n('lots_to_check'), 'lot(s) à vérifier')],
       'M7' => [(n('needs_to_validate'), 'à valider'), (n('needs_drafts'), 'brouillon(s)')],
       'M8' => [(n('alerts'), 'alerte(s)')],
