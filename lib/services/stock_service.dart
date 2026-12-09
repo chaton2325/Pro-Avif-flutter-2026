@@ -460,7 +460,14 @@ class StockService {
         in await _post('/transfers/batch', {
               'fromFarmId': fromFarmId,
               'lines': [
-                for (final l in lines) {'itemId': l.itemId, 'lotNumber': l.lotNumber, 'quantity': l.quantity},
+                for (final l in lines)
+                  {
+                    'itemId': l.itemId,
+                    'lotNumber': l.lotNumber,
+                    'quantity': l.quantity,
+                    // Sans lot précisé : le serveur prend les lots qui périment le plus tôt.
+                    if (l.lotNumber == null) 'autoLot': true,
+                  },
               ],
               'toFarmId': toFarmId,
               'toLocationId': toLocationId,

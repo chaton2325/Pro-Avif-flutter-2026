@@ -91,7 +91,8 @@ class StockTransferFormScreen extends StatefulWidget {
   State<StockTransferFormScreen> createState() => _StockTransferFormScreenState();
 }
 
-/// Une ligne du mouvement : un matériel (lot) présent dans le bâtiment et la quantité qui part.
+/// Une ligne du mouvement : un matériel présent dans le bâtiment (tous lots additionnés) et la
+/// quantité qui part. On ne choisit pas le lot : le serveur prend ceux qui périment le plus tôt.
 class _MoveLine {
   final StockSiteItem what;
   final TextEditingController qty;
@@ -171,7 +172,26 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
       _lines.clear();
     });
     try {
-      final items = await _api.siteItems(id);
+      // Un matériel = une ligne, tous lots additionnés (seulement ce qui est EN STOCK).
+      final merged = <String, StockSiteItem>{};
+      for (final i in await _api.siteItems(id)) {
+        if (i.quantity <= 0) continue;
+        final before = merged[i.itemId]?.quantity ?? 0;
+        merged[i.itemId] = StockSiteItem(
+          farmId: i.farmId,
+          farmName: i.farmName,
+          itemId: i.itemId,
+          itemName: i.itemName,
+          unit: i.unit,
+          photoFileId: i.photoFileId,
+          categoryIcon: i.categoryIcon,
+          lotNumber: 'SANS-LOT',
+          quantity: before + i.quantity,
+          consumable: i.consumable,
+        );
+      }
+      final items = merged.values.toList()
+        ..sort((a, b) => a.itemName.toLowerCase().compareTo(b.itemName.toLowerCase()));
       if (mounted && _fromId == id) {
         setState(() {
           _onSite = items;
@@ -227,9 +247,7 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
       title: _toStore ? 'Valider ce retour ?' : 'Créer ce transfert ?',
       lines: [
         'Êtes-vous sûr de vouloir envoyer de $from vers $to :',
-        for (final l in _lines)
-          '• ${stockQty(l.quantity!)} ${l.what.unit} de ${l.what.itemName}'
-              '${l.what.noLot ? '' : ' (lot ${l.what.lotNumber})'}',
+        for (final l in _lines) '• ${stockQty(l.quantity!)} ${l.what.unit} de ${l.what.itemName}',
         _toStore
             ? 'Le matériel quitte $from tout de suite.'
             : "Le transfert sera « À expédier » : le matériel quittera $from quand l'expédition sera validée.",
@@ -242,10 +260,7 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
         context,
         () => _api.createTransfers(
           fromFarmId: _fromId!,
-          lines: [
-            for (final l in _lines)
-              (itemId: l.what.itemId, lotNumber: l.what.noLot ? null : l.what.lotNumber, quantity: l.quantity!),
-          ],
+          lines: [for (final l in _lines) (itemId: l.what.itemId, lotNumber: null, quantity: l.quantity!)],
           toFarmId: _toStore ? null : _toFarmId,
           toLocationId: _toStore ? _toStoreId : null,
           driverId: _driverId,
