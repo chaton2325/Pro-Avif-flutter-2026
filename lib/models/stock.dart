@@ -1044,12 +1044,14 @@ class StockSiteEntry {
   final String by;
   final DateTime? at;
   final double opened; // « Mis en utilisation » : combien ont été ouverts
+  final String? reason; // sortie : casse | perime | perdu | donne | autre
 
   StockSiteEntry({
     required this.id,
     this.farmName = '',
     this.itemId = '',
     this.opened = 0,
+    this.reason,
     required this.itemName,
     required this.unit,
     required this.lotNumber,
@@ -1087,6 +1089,7 @@ class StockSiteEntry {
         : (m['type'] == 'mise_en_utilisation'
               ? (double.tryParse(((m['note'] as String?) ?? '').split(' ').first.replaceAll(',', '.')) ?? 0)
               : 0),
+    reason: m['reason'] as String?,
     itemName: m['itemName'] as String? ?? '?',
     unit: m['unit'] as String? ?? '',
     lotNumber: m['lotNumber'] as String? ?? 'SANS-LOT',
@@ -1110,6 +1113,7 @@ class StockUsageTotal {
   final String unit;
   final double used; // sorti du bâtiment (utilisé + terminé)
   final double opened; // mis en utilisation
+  final int count; // nombre de lignes (sorties, utilisations)
 
   StockUsageTotal({
     required this.farmId,
@@ -1119,6 +1123,7 @@ class StockUsageTotal {
     required this.unit,
     required this.used,
     required this.opened,
+    this.count = 0,
   });
 
   factory StockUsageTotal.fromMap(Map<String, dynamic> m) => StockUsageTotal(
@@ -1129,6 +1134,7 @@ class StockUsageTotal {
     unit: m['unit'] as String? ?? '',
     used: _d(m['used']),
     opened: _d(m['opened']),
+    count: (m['count'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -1138,6 +1144,17 @@ class StockUsage {
   final List<StockUsageTotal> totals;
 
   StockUsage({required this.total, required this.entries, required this.totals});
+}
+
+/// Historique des sorties du stock des bâtiments : lignes, total par matériel (used = sorti) et
+/// nombre de sorties par raison (sur la période, toutes raisons).
+class StockExits {
+  final int total;
+  final List<StockSiteEntry> entries;
+  final List<StockUsageTotal> totals;
+  final Map<String, int> reasons;
+
+  StockExits({required this.total, required this.entries, required this.totals, required this.reasons});
 }
 
 /// Transfert de matériel : d'un bâtiment vers un autre (to_farm) ou retour au magasin (to_store).

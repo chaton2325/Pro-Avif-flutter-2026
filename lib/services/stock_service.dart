@@ -298,6 +298,39 @@ class StockService {
   });
 
   /// Historique de ce qui a été utilisé dans les bâtiments (un bâtiment, ou ceux du compte).
+  /// Historique des sorties (cassé, périmé…) : sans stock.sorties, seulement ses bâtiments.
+  Future<StockExits> siteExits({
+    String? farmId,
+    String? reason,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? search,
+    bool oldestFirst = false,
+    int skip = 0,
+    int limit = 50,
+  }) async {
+    String day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final farms = farmId ?? (PermissionService.instance.canSeeExits ? null : _onlyFarms);
+    final res = Map<String, dynamic>.from(
+      await _get('/sites/exits', {
+        if (farms != null) 'farmIds': farms,
+        if (reason != null) 'reason': reason,
+        if (dateFrom != null) 'dateFrom': day(dateFrom),
+        if (dateTo != null) 'dateTo': day(dateTo),
+        if (search != null && search.isNotEmpty) 'search': search,
+        'order': oldestFirst ? 'asc' : 'desc',
+        'skip': '$skip',
+        'limit': '$limit',
+      }),
+    );
+    return StockExits(
+      total: (res['total'] as num?)?.toInt() ?? 0,
+      entries: _list(res['items']).map(StockSiteEntry.fromMap).toList(),
+      totals: _list(res['totals']).map(StockUsageTotal.fromMap).toList(),
+      reasons: {for (final r in _list(res['reasons'])) r['reason'] as String: (r['count'] as num).toInt()},
+    );
+  }
+
   Future<StockUsage> siteUsage({
     String? farmId,
     DateTime? dateFrom,

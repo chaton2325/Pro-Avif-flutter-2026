@@ -106,6 +106,9 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Voir les quantités en stock en saisissant une demande ou des besoins : l'admin, ou un
   /// compte à qui on a accordé stock.quantites.
+  /// Historique des sorties de tous les bâtiments.
+  bool get canSeeExits => isAdmin || can('stock.sorties');
+
   bool get canSeeStockQty => isAdmin || can('stock.quantites');
 
   /// Historique « Déjà utilisé » de tous les bâtiments (avec le filtre par bâtiment) : l'admin,

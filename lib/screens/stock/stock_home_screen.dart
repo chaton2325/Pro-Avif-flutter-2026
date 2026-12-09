@@ -7,6 +7,7 @@ import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_buildings_stock_screen.dart';
 import 'stock_usage_history_screen.dart';
+import 'stock_exits_history_screen.dart';
 import 'stock_item_form_screen.dart';
 import 'stock_location_form_screen.dart';
 import 'stock_settings_screen.dart';
@@ -85,6 +86,10 @@ const _spaces = [
   _StockSpace('Déjà utilisé', 'Ce qui a été utilisé dans les bâtiments', Icons.history_toggle_off_rounded, [
     'stock.utilisations',
   ], 'USE'),
+  _StockSpace('Sorties du stock', 'Ce qui est sorti des bâtiments : cassé, périmé, perdu…', Icons.logout_rounded, [
+    'stock.sorties',
+    'stock.sortir',
+  ], 'SOR'),
   _StockSpace('Journal', 'Toutes les actions : qui, quoi, quand', Icons.history_rounded, ['stock.suivi'], 'JRN'),
   _StockSpace('Paramétrage', 'Catégories, magasins, frigos, articles', Icons.tune_rounded, ['stock.parametrer'], 'M1'),
 ];
@@ -106,7 +111,7 @@ const _tabs = [
   _homeTab,
   _StockTab('Stock', Icons.inventory_2_outlined, Icons.inventory_2_rounded, ['M3', 'MAG', 'BAT', 'INV', 'M6', 'M2']),
   _StockTab('Mouvements', Icons.local_shipping_outlined, Icons.local_shipping_rounded, ['M4', 'M5', 'M7']),
-  _StockTab('Suivi', Icons.query_stats_outlined, Icons.query_stats_rounded, ['M8', 'USE', 'JRN']),
+  _StockTab('Suivi', Icons.query_stats_outlined, Icons.query_stats_rounded, ['M8', 'USE', 'SOR', 'JRN']),
   _setupTab,
 ];
 
@@ -124,6 +129,7 @@ const stockPermissionKeys = [
   'stock.recevoir',
   'stock.utiliser',
   'stock.sortir',
+  'stock.sorties',
   'stock.utilisations',
   'stock.quantites',
   'stock.temperatures',
@@ -231,6 +237,7 @@ class _StockHomeScreenState extends State<StockHomeScreen> {
     'M5' => StockMaterialScreen(isAdmin: widget.isAdmin),
     'BAT' => const StockBuildingsStockScreen(),
     'USE' => const StockUsageHistoryScreen(),
+    'SOR' => const StockExitsHistoryScreen(),
     'M7' => StockNeedsScreen(isAdmin: widget.isAdmin),
     'M8' => StockTrackingScreen(isAdmin: widget.isAdmin),
     'M6' => StockFridgesScreen(isAdmin: widget.isAdmin),
