@@ -234,6 +234,7 @@ class StockService {
     required String farmId,
     required List<({String itemId, double counted})> lines,
     String? note,
+    bool direct = false, // inventaire de départ : appliqué tout de suite
   }) async => StockInventory.fromMap(
     Map<String, dynamic>.from(
       await _post('/inventories', {
@@ -242,6 +243,7 @@ class StockService {
           for (final l in lines) {'itemId': l.itemId, 'countedQuantity': l.counted},
         ],
         'note': note,
+        'direct': direct,
       }),
     ),
   );

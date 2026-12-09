@@ -8,7 +8,6 @@ import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
 import '../../widgets/stock_widgets.dart';
-import 'stock_material_screen.dart' show showStockStartInventorySheet;
 
 const _red = Color(0xFF9B1C1C);
 const _blue = Color(0xFF1E5A96);
@@ -20,7 +19,9 @@ bool get _canStart => PermissionService.instance.isAdmin || PermissionService.in
 bool get _canValidate =>
     PermissionService.instance.isAdmin || PermissionService.instance.can('stock.inventaire.valider');
 
-(String, Color, Color) _status(StockInventory i) => i.validated
+(String, Color, Color) _status(StockInventory i) => i.validated && i.direct
+    ? ('DE DÉPART', StockColors.okTint, StockColors.ok)
+    : i.validated
     ? ('VALIDÉ', StockColors.okTint, StockColors.ok)
     : i.rejected
     ? ('REFUSÉ', const Color(0xFFFBE9E9), _red)
@@ -109,35 +110,15 @@ class _StockInventoriesScreenState extends State<StockInventoriesScreen> with Si
     }
   }
 
-  /// Inventaire de départ : choisir le bâtiment, puis saisir un produit (appliqué tout de suite).
+  /// Inventaire de départ : le même écran (tout le catalogue, on compte), appliqué tout de suite.
   Future<void> _start() async {
-    final List<Farm> farms;
-    try {
-      final all = (await runBlocking(context, () => MongoService().getFarms())).where((f) => f.id != null).toList();
-      farms =
-          (PermissionService.instance.stockCentral ? all : PermissionService.instance.visibleFarms(all, (f) => f.id))
-            ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    } catch (e) {
-      if (mounted) stockSnack(context, e.toString());
-      return;
-    }
-    if (!mounted) return;
-    final farm = await showDialog<Farm>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Inventaire de départ de…'),
-        children: [
-          for (final f in farms)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, f),
-              child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(f.name)),
-            ),
-        ],
-      ),
+    final done = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const StockInventoryNewScreen(direct: true)),
     );
-    if (farm == null || !mounted) return;
-    if (await showStockStartInventorySheet(context, farmId: farm.id!, farmName: farm.name) && mounted) {
-      stockSnack(context, 'Inventaire de départ de ${farm.name} enregistré', ok: true);
+    if (done == true && mounted) {
+      _tabs.animateTo(1);
+      _load();
     }
   }
 
@@ -322,7 +303,13 @@ class _StockInventoriesScreenState extends State<StockInventoriesScreen> with Si
 /// qu'on a compté (en stock, pas ce qui est en utilisation). Un produit laissé vide n'est pas
 /// compté et ne change pas. Envoyé « À valider ». Renvoie (pop) true si la demande est partie.
 class StockInventoryNewScreen extends StatefulWidget {
-  const StockInventoryNewScreen({super.key});
+  /// Inventaire de départ (stock.livrer) : appliqué tout de suite, sans validation.
+  final bool direct;
+
+  /// Bâtiment déjà choisi (ouvert depuis l'écran d'un bâtiment).
+  final String? farmId;
+
+  const StockInventoryNewScreen({super.key, this.direct = false, this.farmId});
 
   @override
   State<StockInventoryNewScreen> createState() => _StockInventoryNewScreenState();
@@ -374,7 +361,12 @@ class _StockInventoryNewScreenState extends State<StockInventoryNewScreen> {
         }
         _error = null;
       });
-      if (farms.length == 1) _pickFarm(farms.first);
+      final pre = farms.where((f) => f.id == widget.farmId).firstOrNull;
+      if (pre != null) {
+        _pickFarm(pre);
+      } else if (farms.length == 1) {
+        _pickFarm(farms.first);
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
@@ -418,16 +410,19 @@ class _StockInventoryNewScreenState extends State<StockInventoryNewScreen> {
     if (counted.isEmpty) return stockSnack(context, 'Saisissez ce que vous avez compté pour au moins un produit');
     final ok = await stockConfirm(
       context,
-      title: 'Envoyer l\'inventaire ?',
+      title: widget.direct ? 'Enregistrer l\'inventaire de départ ?' : 'Envoyer l\'inventaire ?',
       lines: [
-        'Êtes-vous sûr d\'envoyer l\'inventaire de ${_farm!.name} (${counted.length} produit${counted.length > 1 ? 's' : ''}) :',
+        'Êtes-vous sûr ${widget.direct ? 'd\'enregistrer l\'inventaire de départ' : 'd\'envoyer l\'inventaire'} de '
+            '${_farm!.name} (${counted.length} produit${counted.length > 1 ? 's' : ''}) :',
         for (final i in counted.take(12))
           '• ${i.name} : ${stockQty(_counted(i.id)!)} ${i.unit}'
               '${(_onSite[i.id] ?? 0) != _counted(i.id) ? ' (appli : ${stockQty(_onSite[i.id] ?? 0)})' : ''}',
         if (counted.length > 12) '… et ${counted.length - 12} autre(s)',
-        'Il attend la validation. Une fois validé, ces quantités remplacent le stock du bâtiment.',
+        widget.direct
+            ? 'Ces quantités remplacent TOUT DE SUITE le stock du bâtiment (sans validation).'
+            : 'Il attend la validation. Une fois validé, ces quantités remplacent le stock du bâtiment.',
       ],
-      confirm: 'Oui, envoyer',
+      confirm: widget.direct ? 'Oui, enregistrer' : 'Oui, envoyer',
     );
     if (!ok || !mounted) return;
     try {
@@ -437,10 +432,17 @@ class _StockInventoryNewScreenState extends State<StockInventoryNewScreen> {
           farmId: _farm!.id!,
           lines: [for (final i in counted) (itemId: i.id, counted: _counted(i.id)!)],
           note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+          direct: widget.direct,
         ),
       );
       if (!mounted) return;
-      stockSnack(context, 'Inventaire ${inv.number} envoyé : il attend la validation', ok: true);
+      stockSnack(
+        context,
+        widget.direct
+            ? 'Inventaire de départ de ${_farm!.name} enregistré : le stock est à jour'
+            : 'Inventaire ${inv.number} envoyé : il attend la validation',
+        ok: true,
+      );
       Navigator.pop(context, true);
     } catch (e) {
       if (mounted) stockSnack(context, e.toString());
@@ -522,7 +524,10 @@ class _StockInventoryNewScreenState extends State<StockInventoryNewScreen> {
       appBar: AppBar(
         backgroundColor: StockColors.tealDark,
         foregroundColor: Colors.white,
-        title: const Text('Demander un inventaire', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        title: Text(
+          widget.direct ? 'Inventaire de départ' : 'Demander un inventaire',
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        ),
       ),
       body: _error != null
           ? Center(
@@ -554,11 +559,11 @@ class _StockInventoryNewScreenState extends State<StockInventoryNewScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: StockColors.tealTint, borderRadius: BorderRadius.circular(12)),
-                  child: const Text(
+                  child: Text(
                     'Comptez ce qui est EN STOCK dans le bâtiment (pas ce qui est déjà ouvert / en utilisation) et '
                     'saisissez-le en face de chaque produit. Un produit laissé vide n\'est pas compté et ne change pas. '
-                    'Après validation, vos chiffres remplacent ceux de l\'appli.',
-                    style: TextStyle(
+                    '${widget.direct ? 'Vos chiffres remplacent TOUT DE SUITE ceux de l\'appli (sans validation).' : 'Après validation, vos chiffres remplacent ceux de l\'appli.'}',
+                    style: const TextStyle(
                       fontSize: 13,
                       color: StockColors.tealDark,
                       fontWeight: FontWeight.w600,
@@ -614,9 +619,9 @@ class _StockInventoryNewScreenState extends State<StockInventoryNewScreen> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   onPressed: _loadingSite ? null : _send,
-                  icon: const Icon(Icons.send_rounded),
+                  icon: Icon(widget.direct ? Icons.check_circle_outline_rounded : Icons.send_rounded),
                   label: Text(
-                    'Envoyer l\'inventaire ($n produit${n > 1 ? 's' : ''})',
+                    '${widget.direct ? 'Enregistrer' : 'Envoyer'} l\'inventaire ($n produit${n > 1 ? 's' : ''})',
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                 ),

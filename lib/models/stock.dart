@@ -1675,6 +1675,7 @@ class StockInventory {
   final String farmId;
   final String farmName;
   final String status; // pending | validated | rejected
+  final bool direct; // inventaire de départ (appliqué tout de suite)
   final List<StockInventoryLine> lines;
   final String? note;
   final String? createdBy;
@@ -1691,6 +1692,7 @@ class StockInventory {
     required this.farmId,
     required this.farmName,
     required this.status,
+    this.direct = false,
     this.lines = const [],
     this.note,
     this.createdBy,
@@ -1708,6 +1710,7 @@ class StockInventory {
     farmId: m['farmId'] as String? ?? '',
     farmName: m['farmName'] as String? ?? '?',
     status: m['status'] as String? ?? 'pending',
+    direct: m['direct'] == true,
     lines: [
       for (final l in (m['lines'] as List? ?? [])) StockInventoryLine.fromMap(Map<String, dynamic>.from(l as Map)),
     ],

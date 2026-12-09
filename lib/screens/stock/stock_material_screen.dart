@@ -9,6 +9,7 @@ import '../../widgets/stock_exit_sheet.dart';
 import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_transfer_screens.dart';
+import 'stock_inventories_screen.dart' show StockInventoryNewScreen;
 import 'stock_usage_history_screen.dart';
 
 /// Matériel dans les bâtiments (M5, maquette écran 23) : ce que chaque bâtiment a sur place
@@ -423,7 +424,13 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
               style: TextButton.styleFrom(foregroundColor: Colors.white),
               icon: const Icon(Icons.fact_check_outlined),
               label: const Text('Inventaire de départ', style: TextStyle(fontWeight: FontWeight.w800)),
-              onPressed: () => _inventory(),
+              onPressed: () async {
+                final done = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => StockInventoryNewScreen(direct: true, farmId: widget.farmId)),
+                );
+                if (done == true && mounted) _load();
+              },
             ),
         ],
       ),
