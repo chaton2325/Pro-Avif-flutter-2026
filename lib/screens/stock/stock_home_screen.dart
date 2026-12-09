@@ -49,6 +49,7 @@ const _spaces = [
   _StockSpace('Stock des bâtiments', 'Combien de chaque matériel dans chaque bâtiment', Icons.home_work_outlined, [
     'stock.batiments',
     'stock.utiliser',
+    'stock.sortir',
   ], 'BAT'),
   _StockSpace('Inventaires', 'Compter le matériel déjà dans un bâtiment, valider', Icons.fact_check_outlined, [
     'stock.inventaire',
@@ -121,6 +122,7 @@ const stockPermissionKeys = [
   'stock.expedier',
   'stock.recevoir',
   'stock.utiliser',
+  'stock.sortir',
   'stock.utilisations',
   'stock.quantites',
   'stock.temperatures',

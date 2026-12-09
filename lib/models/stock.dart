@@ -1073,6 +1073,7 @@ class StockSiteEntry {
     'utilisation' => 'Utilisé',
     'mise_en_utilisation' => 'Mis en utilisation',
     'termine' => 'Terminé',
+    'sortie' => 'Sorti du stock',
     _ => type,
   };
 

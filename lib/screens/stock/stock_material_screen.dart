@@ -5,6 +5,7 @@ import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
 import '../../widgets/blocking_loader.dart';
+import '../../widgets/stock_exit_sheet.dart';
 import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_transfer_screens.dart';
@@ -545,6 +546,17 @@ class _StockSiteScreenState extends State<StockSiteScreen> {
                     if (await showStockUseSheet(context, i) && mounted) _load();
                   },
                   child: const Text('Utiliser', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
+              if (stockCanExit(isAdmin: widget.isAdmin) && i.total > 0) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Sortir du stock (cassé, périmé…)',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.logout_rounded, color: Color(0xFF9B1C1C)),
+                  onPressed: () async {
+                    if (await showStockExitSheet(context, i) && mounted) _load();
+                  },
                 ),
               ],
             ],

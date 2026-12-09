@@ -3,6 +3,7 @@ import '../../models/stock.dart';
 import '../../services/permission_service.dart';
 import '../../services/stock_service.dart';
 import '../../utils/stock_colors.dart';
+import '../../widgets/stock_exit_sheet.dart';
 import '../../widgets/stock_use_sheet.dart';
 import '../../widgets/stock_widgets.dart';
 import 'stock_usage_history_screen.dart';
@@ -314,6 +315,17 @@ class _StockBuildingsStockScreenState extends State<StockBuildingsStockScreen> {
                 if (await showStockUseForLots(context, r.lots) && mounted) _load();
               },
               child: const Text('Utiliser', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+          if (stockCanExit() && r.lots.any((l) => l.total > 0)) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Sortir du stock (cassé, périmé…)',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.logout_rounded, color: Color(0xFF9B1C1C)),
+              onPressed: () async {
+                if (await showStockExitForLots(context, r.lots) && mounted) _load();
+              },
             ),
           ],
         ],

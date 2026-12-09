@@ -336,6 +336,25 @@ class StockService {
       _post('/sites/$farmId/open', {'itemId': itemId, 'lotNumber': lotNumber, 'quantity': quantity, 'note': note});
 
   /// Terminé : des unités EN UTILISATION sont finies et sortent du bâtiment.
+  /// Sortir du matériel du stock d'un bâtiment, avec la raison (casse, perime, perdu, donne, autre).
+  /// source : 'stock' (en stock) ou 'inUse' (en utilisation).
+  Future<void> exitFromSite(
+    String farmId, {
+    required String itemId,
+    required String lotNumber,
+    required double quantity,
+    required String reason,
+    String source = 'stock',
+    String? note,
+  }) => _post('/sites/$farmId/exit', {
+    'itemId': itemId,
+    'lotNumber': lotNumber,
+    'quantity': quantity,
+    'reason': reason,
+    'source': source,
+    'note': note,
+  });
+
   Future<void> finishOnSite(
     String farmId, {
     required String itemId,
