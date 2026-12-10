@@ -459,16 +459,40 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
                   [if (!w.noLot) 'lot ${w.lotNumber}', '${stockQty(w.quantity)} ${w.unit} sur place'].join(' · '),
                   style: const TextStyle(fontSize: 12, color: StockColors.muted),
                 ),
+                // Erreur sous le nom (pleine largeur) : dans le petit champ elle serait coupée.
+                if (l.problem != null) Text(l.problem!, style: const TextStyle(fontSize: 12, color: Color(0xFFB42318))),
               ],
             ),
           ),
+          // L'unité est écrite À CÔTÉ du champ, pas dedans : elle ne cache plus le nombre saisi.
           SizedBox(
-            width: 110,
+            width: 84,
             child: TextField(
               controller: l.qty,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
               onChanged: (_) => setState(() {}),
-              decoration: stockInput('Quantité', suffix: w.unit).copyWith(isDense: true, errorText: l.problem),
+              decoration: stockInput('Qté').copyWith(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+                enabledBorder: l.problem == null
+                    ? null
+                    : OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFB42318)),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 56),
+            child: Text(
+              w.unit,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: StockColors.muted, fontWeight: FontWeight.w600),
             ),
           ),
           IconButton(
