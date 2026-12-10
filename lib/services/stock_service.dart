@@ -443,6 +443,48 @@ class StockService {
     );
   }
 
+  /// Les ENVOIS des bâtiments (une carte = les produits créés ensemble), paginés par envoi.
+  Future<(int, Map<String, int>, List<List<StockTransfer>>)> transferGroups({
+    String? status,
+    int skip = 0,
+    int limit = 30,
+  }) async {
+    final res = Map<String, dynamic>.from(
+      await _get('/transfers/groups', {
+        if (status != null) 'status': status,
+        if (_flowFarms != null) 'farmIds': _flowFarms!,
+        'skip': '$skip',
+        'limit': '$limit',
+      }),
+    );
+    return (
+      (res['total'] as num).toInt(),
+      Map<String, dynamic>.from(res['counts']).map((k, v) => MapEntry(k, (v as num).toInt())),
+      [
+        for (final g in _list(res['items'])) [for (final l in _list(g['lines'])) StockTransfer.fromMap(l)],
+      ],
+    );
+  }
+
+  /// Réceptionner tout un envoi : une quantité reçue par produit, état et remarque communs.
+  Future<List<StockTransfer>> receiveTransferGroup(
+    String id, {
+    required Map<String, double> quantities,
+    String state = 'bon',
+    String? note,
+  }) async => [
+    for (final m
+        in await _post('/transfers/$id/receive-group', {
+              'lines': [
+                for (final e in quantities.entries) {'id': e.key, 'quantity': e.value},
+              ],
+              'state': state,
+              'note': note,
+            })
+            as List)
+      StockTransfer.fromMap(Map<String, dynamic>.from(m)),
+  ];
+
   Future<StockTransfer> transfer(String id) async =>
       StockTransfer.fromMap(Map<String, dynamic>.from(await _get('/transfers/$id')));
 

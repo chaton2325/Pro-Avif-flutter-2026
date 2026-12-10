@@ -30,7 +30,7 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
   final _api = StockService.instance;
   late final TabController _tabs = TabController(length: 4, vsync: this);
   List<StockSite>? _sites;
-  final Map<String, List<StockTransfer>> _transfers = {};
+  final Map<String, List<List<StockTransfer>>> _transfers = {}; // un élément = un envoi (ses produits)
   final Map<String, int> _totals = {};
   Map<String, int> _counts = {};
   final Set<String> _loadingMore = {};
@@ -57,15 +57,15 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
     try {
       final r = await Future.wait([
         _api.sites(),
-        _api.transfers(status: 'pending', limit: _page),
-        _api.transfers(status: 'in_transit', limit: _page),
-        _api.transfers(status: _done, limit: _page),
+        _api.transferGroups(status: 'pending', limit: _page),
+        _api.transferGroups(status: 'in_transit', limit: _page),
+        _api.transferGroups(status: _done, limit: _page),
       ]);
       if (!mounted) return;
       setState(() {
         _sites = r[0] as List<StockSite>;
         for (final (i, s) in [(1, 'pending'), (2, 'in_transit'), (3, _done)]) {
-          final (total, counts, items) = r[i] as (int, Map<String, int>, List<StockTransfer>);
+          final (total, counts, items) = r[i] as (int, Map<String, int>, List<List<StockTransfer>>);
           _transfers[s] = items;
           _totals[s] = total;
           _counts = counts;
@@ -81,7 +81,7 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
     if (_loadingMore.contains(status)) return; // pas de double chargement
     setState(() => _loadingMore.add(status));
     try {
-      final (total, counts, items) = await _api.transfers(
+      final (total, counts, items) = await _api.transferGroups(
         status: status,
         skip: _transfers[status]!.length,
         limit: _page,
@@ -275,15 +275,15 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
               padding: const EdgeInsets.only(top: 60),
               child: Text(
                 switch (status) {
-                  'pending' => 'Aucun transfert à expédier.',
+                  'pending' => 'Aucun envoi à expédier.',
                   'in_transit' => 'Aucun matériel en route.',
-                  _ => 'Aucun transfert reçu ou refusé.',
+                  _ => 'Aucun envoi reçu ou refusé.',
                 },
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: StockColors.muted),
               ),
             ),
-          for (final t in items) stockTransferCard(t, onTap: () => _openTransfer(t)),
+          for (final g in items) stockTransferGroupCard(g, onTap: () => _openTransfer(g.first)),
           if (items.length < (_totals[status] ?? 0))
             Center(
               child: OutlinedButton.icon(
