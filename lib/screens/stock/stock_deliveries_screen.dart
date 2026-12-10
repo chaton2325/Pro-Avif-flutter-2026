@@ -325,12 +325,12 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              !_mine ? 'Livraisons magasin → bâtiments' : 'Mes livraisons',
+              !_mine ? 'Envois du magasin' : 'Mes livraisons',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             Text(
               !_mine
-                  ? 'Sorties vers les bâtiments'
+                  ? 'Magasin → bâtiments : expédier, en route, réception'
                   : (widget.farmName ??
                         ((PermissionService.instance.attachedFarmIds?.length ?? 1) > 1
                             ? 'Mes bâtiments'

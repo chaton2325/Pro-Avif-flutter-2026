@@ -117,7 +117,7 @@ class _StockReceptionsScreenState extends State<StockReceptionsScreen> with Sing
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Réceptions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const Text('Réceptions fournisseurs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text(
               _canValidate ? 'Stock matériel · validation' : 'Stock matériel',
               style: const TextStyle(fontSize: 12, color: Colors.white70),

@@ -156,8 +156,8 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Transferts & retours', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            Text('Bâtiment → bâtiment · retour au magasin', style: TextStyle(fontSize: 12, color: Colors.white70)),
+            Text('Envois des bâtiments', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            Text('Bâtiment → bâtiment ou → magasin', style: TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         ),
         bottom: TabBar(
