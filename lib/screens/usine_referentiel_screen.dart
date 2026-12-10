@@ -60,6 +60,10 @@ class _UsineReferentielScreenState extends State<UsineReferentielScreen>
   String _materialSearchQuery = '';
   String _formulaSearchQuery = '';
 
+  // Filtre par état (une par onglet) : null = toutes, true = actives, false = inactives.
+  bool? _materialActive;
+  bool? _formulaActive;
+
   @override
   void initState() {
     super.initState();
@@ -102,14 +106,54 @@ class _UsineReferentielScreenState extends State<UsineReferentielScreen>
 
   List<RawMaterial> get _filteredMaterials {
     final q = _materialSearchQuery.trim().toLowerCase();
-    if (q.isEmpty) return _materials;
-    return _materials.where((m) => m.name.toLowerCase().contains(q)).toList();
+    return _materials
+        .where((m) => _materialActive == null || m.isActive == _materialActive)
+        .where((m) => q.isEmpty || m.name.toLowerCase().contains(q))
+        .toList();
   }
 
   List<Formula> get _filteredFormulas {
     final q = _formulaSearchQuery.trim().toLowerCase();
-    if (q.isEmpty) return _formulas;
-    return _formulas.where((f) => f.name.toLowerCase().contains(q)).toList();
+    return _formulas
+        .where((f) => _formulaActive == null || f.isActive == _formulaActive)
+        .where((f) => q.isEmpty || f.name.toLowerCase().contains(q))
+        .toList();
+  }
+
+  /// Puces Toutes / Actives / Inactives (avec le nombre de chaque) sous la recherche.
+  Widget _activeFilter({
+    required bool? value,
+    required int active,
+    required int inactive,
+    required ValueChanged<bool?> onChanged,
+  }) {
+    Widget chip(String label, bool? v, Color color) {
+      final selected = value == v;
+      return ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        labelStyle: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: selected ? Colors.white : color,
+        ),
+        selectedColor: color,
+        backgroundColor: color.withValues(alpha: 0.08),
+        side: BorderSide(color: color.withValues(alpha: 0.35)),
+        onSelected: (_) => onChanged(v),
+      );
+    }
+
+    return Wrap(
+      spacing: 8,
+      children: [
+        chip('Toutes (${active + inactive})', null, Colors.orange.shade800),
+        chip('Actives ($active)', true, Colors.green.shade700),
+        chip('Inactives ($inactive)', false, Colors.grey.shade700),
+      ],
+    );
   }
 
   /// Champ de recherche compact — dense, fond gris clair, jamais plus qu'une ligne, pour
@@ -520,11 +564,23 @@ class _UsineReferentielScreenState extends State<UsineReferentielScreen>
             onChanged: (v) => setState(() => _materialSearchQuery = v),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _activeFilter(
+              value: _materialActive,
+              active: _materials.where((m) => m.isActive).length,
+              inactive: _materials.where((m) => !m.isActive).length,
+              onChanged: (v) => setState(() => _materialActive = v),
+            ),
+          ),
+        ),
         Expanded(
           child: filtered.isEmpty
               ? const Center(
                   child: Text(
-                    'Aucun résultat pour cette recherche.',
+                    'Aucun résultat pour ce filtre.',
                     style: TextStyle(color: Colors.grey),
                   ),
                 )
@@ -1125,11 +1181,23 @@ class _UsineReferentielScreenState extends State<UsineReferentielScreen>
             onChanged: (v) => setState(() => _formulaSearchQuery = v),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _activeFilter(
+              value: _formulaActive,
+              active: _formulas.where((f) => f.isActive).length,
+              inactive: _formulas.where((f) => !f.isActive).length,
+              onChanged: (v) => setState(() => _formulaActive = v),
+            ),
+          ),
+        ),
         Expanded(
           child: filtered.isEmpty
               ? const Center(
                   child: Text(
-                    'Aucun résultat pour cette recherche.',
+                    'Aucun résultat pour ce filtre.',
                     style: TextStyle(color: Colors.grey),
                   ),
                 )
