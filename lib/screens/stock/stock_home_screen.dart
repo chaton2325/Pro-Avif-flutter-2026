@@ -65,14 +65,14 @@ const _spaces = [
     'stock.receptionner',
     'stock.valider_reception',
   ], 'M2'),
-  _StockSpace('Livraisons', 'Créer, expédier, en route, réception', Icons.local_shipping_outlined, [
-    'stock.besoins.valider',
-    'stock.envoi_direct',
-    'stock.livrer',
-    'stock.expedier',
-    'stock.recevoir',
-  ], 'M4'),
-  _StockSpace('Matériel', 'Dans les bâtiments, retours et transferts', Icons.swap_horiz_rounded, [
+  _StockSpace(
+    'Livraisons magasin → bâtiments',
+    'Expédier depuis le magasin, en route, réception au bâtiment',
+    Icons.local_shipping_outlined,
+    ['stock.besoins.valider', 'stock.envoi_direct', 'stock.livrer', 'stock.expedier', 'stock.recevoir'],
+    'M4',
+  ),
+  _StockSpace('Transferts & retours', 'Bâtiment → bâtiment, retour bâtiment → magasin', Icons.swap_horiz_rounded, [
     'stock.livrer',
     'stock.expedier',
     'stock.recevoir',

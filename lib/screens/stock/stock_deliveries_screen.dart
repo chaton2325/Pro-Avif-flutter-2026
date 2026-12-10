@@ -325,7 +325,7 @@ class _StockDeliveriesScreenState extends State<StockDeliveriesScreen> with Tick
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              !_mine ? 'Livraisons' : 'Mes livraisons',
+              !_mine ? 'Livraisons magasin → bâtiments' : 'Mes livraisons',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             Text(
