@@ -116,7 +116,8 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
   final List<_MoveLine> _lines = [];
   final _reason = TextEditingController();
   bool _toStore = true;
-  List<Farm>? _farms;
+  List<Farm>? _farms; // départ : les bâtiments du compte (rattaché) ou tous
+  List<Farm> _allFarms = []; // destination : n'importe quel bâtiment
   List<StockLocation> _stores = [];
   List<StockDriver> _drivers = [];
   List<StockSiteItem>? _onSite;
@@ -146,10 +147,9 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
       final r = await Future.wait([MongoService().getFarms(), _api.locations(type: 'magasin'), _api.drivers()]);
       if (!mounted) return;
       setState(() {
-        _farms = PermissionService.instance.visibleFarms(
-          (r[0] as List<Farm>).where((f) => f.id != null).toList(),
-          (f) => f.id,
-        )..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        _allFarms = (r[0] as List<Farm>).where((f) => f.id != null).toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        _farms = PermissionService.instance.visibleFarms(_allFarms, (f) => f.id);
         _stores = (r[1] as List<StockLocation>).where((l) => l.isActive).toList();
         if (_stores.length == 1) _toStoreId = _stores.first.id;
         _drivers = r[2] as List<StockDriver>;
@@ -241,7 +241,7 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
     final from = _farms!.firstWhere((f) => f.id == _fromId).name;
     final to = _toStore
         ? '🏬 ${_stores.firstWhere((s) => s.id == _toStoreId).name}'
-        : _farms!.firstWhere((f) => f.id == _toFarmId).name;
+        : _allFarms.firstWhere((f) => f.id == _toFarmId).name;
     final ok = await stockConfirm(
       context,
       title: _toStore ? 'Créer ce retour au magasin ?' : 'Créer ce transfert ?',
@@ -343,7 +343,7 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
                     isExpanded: true,
                     decoration: stockInput('Vers le bâtiment'),
                     items: [
-                      for (final f in farms.where((f) => f.id != _fromId))
+                      for (final f in _allFarms.where((f) => f.id != _fromId))
                         DropdownMenuItem(value: f.id!, child: Text(f.name)),
                     ],
                     onChanged: (v) => setState(() => _toFarmId = v),

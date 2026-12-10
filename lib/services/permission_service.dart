@@ -118,7 +118,7 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
   /// ou un compte à qui on a accordé stock.utilisations — même s'il est rattaché à un bâtiment.
   bool get canSeeUsage => isAdmin || can('stock.utilisations');
 
-  /// Travail du magasin central (prévalider, expédier, livrer, valider les besoins) : il porte
+  /// Travail du magasin central (expédier, réceptionner les retours, valider les besoins) : il porte
   /// sur TOUS les bâtiments, même si le compte est rattaché à quelques-uns. Sans ça, un
   /// expéditeur rattaché à 2 bâtiments ne verrait que leurs livraisons.
   bool get stockCentral =>
@@ -127,7 +127,8 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
         'stock.besoins.valider',
         'stock.envoi_direct',
         'stock.expedier',
-        'stock.livrer',
+        // PAS stock.livrer : un chef de bâtiment l'a pour faire partir SON matériel ; rattaché à
+        // un bâtiment, il ne doit voir que les envois qui le concernent.
         'stock.recevoir_retour',
         'stock.inventaire.valider',
       ]);
