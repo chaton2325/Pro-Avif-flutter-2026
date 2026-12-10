@@ -76,6 +76,7 @@ const _spaces = [
     'stock.livrer',
     'stock.expedier',
     'stock.recevoir',
+    'stock.recevoir_retour',
   ], 'M5'),
   _StockSpace('Besoins', 'Liste des besoins, validation direction', Icons.checklist_rounded, [
     'stock.besoins',
@@ -128,6 +129,7 @@ const stockPermissionKeys = [
   'stock.envoi_direct',
   'stock.expedier',
   'stock.recevoir',
+  'stock.recevoir_retour',
   'stock.utiliser',
   'stock.sortir',
   'stock.sorties',

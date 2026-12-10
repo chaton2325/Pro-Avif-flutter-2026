@@ -111,6 +111,9 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get canSeeStockQty => isAdmin || can('stock.quantites');
 
+  /// Réceptionner au magasin un retour d'un bâtiment (« En route ») : il entre dans le stock.
+  bool get canReceiveReturn => isAdmin || can('stock.recevoir_retour');
+
   /// Historique « Déjà utilisé » de tous les bâtiments (avec le filtre par bâtiment) : l'admin,
   /// ou un compte à qui on a accordé stock.utilisations — même s'il est rattaché à un bâtiment.
   bool get canSeeUsage => isAdmin || can('stock.utilisations');
@@ -125,6 +128,7 @@ class PermissionService extends ChangeNotifier with WidgetsBindingObserver {
         'stock.envoi_direct',
         'stock.expedier',
         'stock.livrer',
+        'stock.recevoir_retour',
         'stock.inventaire.valider',
       ]);
 

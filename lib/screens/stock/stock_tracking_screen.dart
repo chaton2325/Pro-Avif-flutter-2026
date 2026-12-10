@@ -131,7 +131,7 @@ class _StockTrackingScreenState extends State<StockTrackingScreen> with SingleTi
     final Widget? screen = switch (a.targetKind) {
       'item' => StockItemSheetScreen(itemId: a.targetId, canMove: _canMove, canExport: true),
       'delivery' => StockDeliveryDetailScreen(deliveryId: a.targetId, canReceive: _canReceive, canReturn: _canDeliver),
-      'transfer' => StockTransferDetailScreen(transferId: a.targetId, canReceive: _canReceive || _canDeliver),
+      'transfer' => StockTransferDetailScreen(transferId: a.targetId, canReceive: _canReceive),
       'location' => Scaffold(
         backgroundColor: StockColors.surface,
         appBar: AppBar(

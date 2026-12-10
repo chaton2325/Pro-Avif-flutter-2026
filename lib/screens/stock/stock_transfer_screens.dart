@@ -244,15 +244,13 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
         : _farms!.firstWhere((f) => f.id == _toFarmId).name;
     final ok = await stockConfirm(
       context,
-      title: _toStore ? 'Valider ce retour ?' : 'Créer ce transfert ?',
+      title: _toStore ? 'Créer ce retour au magasin ?' : 'Créer ce transfert ?',
       lines: [
         'Êtes-vous sûr de vouloir envoyer de $from vers $to :',
         for (final l in _lines) '• ${stockQty(l.quantity!)} ${l.what.unit} de ${l.what.itemName}',
-        _toStore
-            ? 'Le matériel quitte $from tout de suite.'
-            : "Le transfert sera « À expédier » : le matériel quittera $from quand l'expédition sera validée.",
+        "Il sera « À expédier » : le matériel quittera $from quand l'expédition sera validée.",
       ],
-      confirm: _toStore ? 'Oui, envoyer' : 'Oui, créer',
+      confirm: 'Oui, créer',
     );
     if (!ok || !mounted) return;
     try {
@@ -377,10 +375,10 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
                 const SizedBox(height: 12),
                 Text(
                   _toStore
-                      ? 'Le matériel quitte le bâtiment tout de suite ; il rentre en stock quand le magasinier '
-                            'confirme son arrivée.'
-                      : 'Le matériel quitte le bâtiment tout de suite ; le bâtiment de destination confirme son '
-                            'arrivée.',
+                      ? "Il attend « À expédier » : le matériel quitte le bâtiment quand l'expédition est validée, "
+                            'puis entre dans le stock du magasin quand il y est réceptionné.'
+                      : "Il attend « À expédier » : le matériel quitte le bâtiment quand l'expédition est validée, "
+                            'puis le bâtiment de destination confirme son arrivée.',
                   style: const TextStyle(fontSize: 12, color: StockColors.muted, height: 1.35),
                 ),
                 const SizedBox(height: 16),
@@ -392,7 +390,7 @@ class _StockTransferFormScreenState extends State<StockTransferFormScreen> {
                   ),
                   onPressed: _ready ? _submit : null,
                   icon: const Icon(Icons.local_shipping_outlined),
-                  label: Text(_toStore ? 'Valider le retour' : 'Valider le transfert'),
+                  label: Text(_toStore ? 'Créer le retour' : 'Créer le transfert'),
                 ),
               ],
             ),
@@ -790,11 +788,8 @@ class _StockTransferDetailScreenState extends State<StockTransferDetailScreen> {
                         _line('Depuis', t.fromFarmName),
                         _line('Vers', '${t.toStore ? '🏬 ' : ''}${t.destination}'),
                         _line('Chauffeur', t.driverName ?? '—'),
-                        _line(
-                          t.toStore ? 'Parti' : 'Créé',
-                          '${t.createdAt == null ? '' : fmt.format(t.createdAt!)} par ${t.createdBy}',
-                        ),
-                        if (!t.toStore && t.shippedAt != null)
+                        _line('Créé', '${t.createdAt == null ? '' : fmt.format(t.createdAt!)} par ${t.createdBy}'),
+                        if (t.shippedAt != null)
                           _line('Parti', '${fmt.format(t.shippedAt!)} par ${t.shippedBy ?? '?'}'),
                         if (t.reason != null) _line('Motif', t.reason!),
                       ],
@@ -807,12 +802,12 @@ class _StockTransferDetailScreenState extends State<StockTransferDetailScreen> {
                     _rejectedBlock(t)
                   else if (!t.inTransit)
                     _receivedBlock(t)
-                  else if (widget.canReceive)
+                  else if (t.toStore ? PermissionService.instance.canReceiveReturn : widget.canReceive)
                     _receiveForm(t)
                   else
                     Text(
                       t.toStore
-                          ? 'En attente de la confirmation du magasinier.'
+                          ? 'En attente de la réception au magasin (permission « Réception au magasin »).'
                           : 'En attente de la confirmation de ${t.destination}.',
                       style: const TextStyle(color: StockColors.muted),
                     ),

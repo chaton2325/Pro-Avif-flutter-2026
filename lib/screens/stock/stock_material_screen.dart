@@ -136,8 +136,9 @@ class _StockMaterialScreenState extends State<StockMaterialScreen> with SingleTi
       MaterialPageRoute(
         builder: (_) => StockTransferDetailScreen(
           transferId: t.id,
-          // Un bâtiment confirme avec stock.recevoir ; un retour au magasin, le magasinier (stock.livrer).
-          canReceive: t.toStore ? _canSend : _canReceive,
+          // Un bâtiment confirme avec stock.recevoir ; un retour au magasin est réceptionné avec
+          // stock.recevoir_retour (vérifié dans l'écran du transfert).
+          canReceive: _canReceive,
         ),
       ),
     );
